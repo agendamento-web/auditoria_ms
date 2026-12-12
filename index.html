@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Controle de Divergências de Inventário</title>
+  <meta name="theme-color" content="#1e78d6">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icone-192.png">
+  <link rel="apple-touch-icon" href="icons/icone-192.png">
+  <link rel="stylesheet" href="css/estilo.css">
+  <!-- Biblioteca de gráficos (CDN) -->
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <div id="aviso-demo" hidden>MODO DEMONSTRAÇÃO · dados fictícios</div>
+
+  <!-- Telas de login, primeiro acesso e espera -->
+  <div id="tela-auth" class="auth"></div>
+
+  <!-- Sistema (após login liberado) -->
+  <div id="app" hidden>
+    <aside id="menu">
+      <div class="menu-topo">📦 <span>Divergências</span></div>
+      <nav id="menu-links"></nav>
+      <button id="btn-sair" class="btn sec menu-sair">Sair</button>
+    </aside>
+    <main>
+      <header class="topo">
+        <button id="btn-menu" class="btn-icone" aria-label="Abrir menu">☰</button>
+        <h1 id="titulo"></h1>
+        <span id="usuario-info"></span>
+      </header>
+      <section id="conteudo"></section>
+    </main>
+  </div>
+
+  <div id="toasts"></div>
+
+  <!-- Ordem importa: config → dados demo → camada de dados → núcleo → telas -->
+  <script src="js/firebase-config.js"></script>
+  <script src="js/demo-dados.js"></script>
+  <script src="js/dados.js"></script>
+  <script src="js/app.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/divergencias.js"></script>
+  <script src="js/dashboard.js"></script>
+  <script src="js/admin.js"></script>
+  <script src="js/boot.js"></script>
+</body>
+</html>

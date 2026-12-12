@@ -1,0 +1,16 @@
+{
+  "name": "Controle de Divergências de Inventário",
+  "short_name": "Divergências",
+  "description": "Lançamento e acompanhamento de divergências de inventário das centrais e lojas.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#eaf4ff",
+  "theme_color": "#1e78d6",
+  "lang": "pt-BR",
+  "icons": [
+    { "src": "icons/icone-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icons/icone-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

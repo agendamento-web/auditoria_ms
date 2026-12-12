@@ -1,0 +1,74 @@
+/* ============================================================
+   DASHBOARD: macro em tempo real + gráficos (Chart.js via CDN)
+   Macro = divergências PENDENTES (em aberto), valor = quantidade × custo congelado.
+   % divergência = (falta + sobra em aberto) ÷ base de inventário (Administração → Parâmetros).
+   Acuracidade = 100% − % divergência.
+   ============================================================ */
+TELAS.dashboard = function (el) {
+  const unis = unidadesDoUsuario();
+  let graficos = [], paraRastr = null;
+  el.innerHTML = `<div id="alerta-preco"></div><div class="cartao"><div class="filtros" id="flt"></div></div><div class="kpis" id="kpis"></div>
+    <div class="grade-graficos">
+      <div class="cartao"><h3>Pendentes × Resolvidas</h3><canvas id="g1"></canvas></div>
+      <div class="cartao"><h3>Falta × Sobra (quantidade e valor)</h3><canvas id="g2"></canvas></div>
+      <div class="cartao"><h3>Fornecedores com mais divergência</h3><canvas id="g3"></canvas></div>
+      <div class="cartao"><h3>Ranking de centrais/lojas</h3><canvas id="g4"></canvas></div>
+    </div><div class="cartao"><h3>Pendências mais antigas</h3><div id="antigas"></div></div>`;
+  const ler = montarFiltros($('#flt', el), [
+    { id: 'un', rotulo: 'Unidade', tipo: 'select', opcoes: [['', 'Todas as minhas unidades'], ...unis.map(u => [u.id, u.nome])] },
+    { id: 'de', rotulo: 'De', tipo: 'date' }, { id: 'ate', rotulo: 'Até', tipo: 'date' }
+  ], () => desenhar());
+
+  const soma = (arr, sit) => { const a = arr.filter(d => d.situacao === sit); return { qtd: a.reduce((s, d) => s + (Number(d.quantidade) || 0), 0), valor: a.reduce((s, d) => s + valorDiv(d), 0) }; };
+  const topo = (arr, chave, n = 6) => { const m = {}; arr.forEach(d => m[d[chave]] = (m[d[chave]] || 0) + 1); return Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, n); };
+  const grafico = (id, cfg) => {
+    const c = $('#' + id, el);
+    if (typeof Chart === 'undefined') { c.replaceWith(Object.assign(document.createElement('p'), { className: 'vazio', textContent: 'Gráfico indisponível (sem acesso à biblioteca Chart.js).' })); return; }
+    graficos.push(new Chart(c, cfg));
+  };
+
+  function desenhar() {
+    graficos.forEach(g => g.destroy()); graficos = [];
+    // recria canvases se foram trocados por aviso
+    const f = ler();
+    const todas = App.divergencias.filter(d => ['pendente', 'resolvido'].includes(d.status) && (!f.un || d.unidadeId === f.un) && noPeriodo(d.criadoEm, f.de, f.ate));
+    const pend = todas.filter(d => d.status === 'pendente'), res = todas.filter(d => d.status === 'resolvido');
+    const falta = soma(pend, 'FALTA'), sobra = soma(pend, 'SOBRA');
+    const base = Number(App.config.baseInventario) || 0;
+    const pct = base && !f.un ? ((falta.valor + sobra.valor) / base) * 100 : null;
+    const fmtPct = p => p === null ? '—' : p.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%';
+    $('#kpis', el).innerHTML = `
+      <div class="kpi"><small>Pendentes</small><b>${numero(pend.length)}</b></div>
+      <div class="kpi bom"><small>Resolvidas</small><b>${numero(res.length)}</b></div>
+      <div class="kpi falta"><small>Total em FALTA (aberto)</small><b>${moeda(falta.valor)}</b><small>${numero(falta.qtd)} peça(s)</small></div>
+      <div class="kpi sobra"><small>Total em SOBRA (aberto)</small><b>${moeda(sobra.valor)}</b><small>${numero(sobra.qtd)} peça(s)</small></div>
+      <div class="kpi"><small>% de divergência</small><b>${fmtPct(pct)}</b>${f.un ? '<small>base de inventário é geral</small>' : !base ? '<small>defina a base em Administração</small>' : ''}</div>
+      <div class="kpi bom"><small>Acuracidade</small><b>${fmtPct(pct === null ? null : 100 - pct)}</b></div>`;
+
+    grafico('g1', { type: 'doughnut', data: { labels: ['Pendentes', 'Resolvidas'], datasets: [{ data: [pend.length, res.length], backgroundColor: ['#e8a317', '#1f9d55'] }] } });
+    const fa = soma(todas, 'FALTA'), so = soma(todas, 'SOBRA');
+    grafico('g2', {
+      type: 'bar', data: { labels: ['FALTA', 'SOBRA'], datasets: [{ label: 'Valor (R$)', data: [fa.valor, so.valor], backgroundColor: '#1e78d6', yAxisID: 'y' }, { label: 'Quantidade', data: [fa.qtd, so.qtd], backgroundColor: '#9cc7f2', yAxisID: 'y1' }] },
+      options: { scales: { y: { position: 'left' }, y1: { position: 'right', grid: { drawOnChartArea: false } } } }
+    });
+    const forn = topo(todas, 'fornecedor');
+    grafico('g3', { type: 'bar', data: { labels: forn.map(x => x[0]), datasets: [{ label: 'Divergências', data: forn.map(x => x[1]), backgroundColor: '#1e78d6' }] }, options: { indexAxis: 'y', plugins: { legend: { display: false } } } });
+    const un = topo(todas, 'unidadeNome');
+    grafico('g4', { type: 'bar', data: { labels: un.map(x => x[0]), datasets: [{ label: 'Divergências', data: un.map(x => x[1]), backgroundColor: '#145aa3' }] }, options: { indexAxis: 'y', plugins: { legend: { display: false } } } });
+
+    $('#antigas', el).innerHTML = tabela([
+      { t: 'Dias', v: d => `<span class="dias velho">${diasDiv(d)}</span>` }, { t: 'Unidade', v: d => esc(d.unidadeNome) },
+      { t: 'Produto', v: d => `<b>${esc(d.codigoProduto)}</b> ${esc(d.descricao)}` }, { t: 'Situação', v: d => badgeSit(d.situacao) }, { t: 'Valor', v: d => moeda(valorDiv(d)) }
+    ], [...pend].sort((a, b) => diasDiv(b) - diasDiv(a)).slice(0, 5), 'Sem pendências em aberto.');
+  }
+  App.aoDivs = desenhar; desenhar();
+
+  // Aviso para o administrador: alterações de preço hoje
+  if (ehAdmin()) {
+    paraRastr = DB.observar('rastreabilidadePrecos', l => {
+      const hoje = diaLocal(agora()), n = l.filter(r => diaLocal(r.criadoEm) === hoje).length;
+      $('#alerta-preco', el).innerHTML = n ? `<div class="alerta">🔔 ${n} alteração(ões) de preço hoje — <a href="#rastreabilidade">ver rastreabilidade</a></div>` : '';
+    }, { limite: 300 });
+  }
+  return () => { graficos.forEach(g => g.destroy()); if (paraRastr) paraRastr(); };
+};

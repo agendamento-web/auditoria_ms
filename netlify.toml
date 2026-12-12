@@ -1,0 +1,16 @@
+# Se as variáveis FIREBASE_* existirem no Netlify, o build reescreve js/firebase-config.js.
+# Sem elas, o build não faz nada e vale o arquivo como está no repositório.
+[build]
+  command = "node scripts/gerar-config.js"
+  publish = "."
+
+[[headers]]
+  for = "/service-worker.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "same-origin"

@@ -1,0 +1,133 @@
+/* ============================================================
+   CAMADA DE DADOS
+   Uma única interface (DB) com dois "motores":
+   - MODO_DEMO: dados em memória/localStorage (sem Firebase)
+   - Firebase: Firestore + Auth (SDK "compat" carregado por CDN)
+   Não existe função de apagar: ninguém apaga nada no sistema.
+   ============================================================ */
+const DB = (() => {
+  const CHAVE = 'divergencias_demo_v1';
+  const FB = '10.12.2';
+  let fs = null, auth = null, estado = null, ouvintes = [], cbAuth = null;
+  const limpo = o => JSON.parse(JSON.stringify(o)); // remove undefined (Firestore não aceita)
+  const novoId = () => 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+  function carregarScript(src) {
+    return new Promise((ok, falha) => {
+      const s = document.createElement('script');
+      s.src = src; s.onload = ok; s.onerror = () => falha(new Error('Não foi possível carregar ' + src));
+      document.head.append(s);
+    });
+  }
+
+  async function iniciar() {
+    if (MODO_DEMO) {
+      try { estado = JSON.parse(localStorage.getItem(CHAVE)); } catch (e) { estado = null; }
+      if (!estado) { estado = gerarDadosDemo(); salvarDemo(); }
+      return;
+    }
+    for (const m of ['app', 'auth', 'firestore']) await carregarScript(`https://www.gstatic.com/firebasejs/${FB}/firebase-${m}-compat.js`);
+    firebase.initializeApp(firebaseConfig);
+    auth = firebase.auth();
+    fs = firebase.firestore();
+    try { await fs.enablePersistence({ synchronizeTabs: true }); } catch (e) { /* sem cache offline neste navegador */ }
+  }
+
+  // ---------- DEMO ----------
+  function salvarDemo() { try { localStorage.setItem(CHAVE, JSON.stringify(estado)); } catch (e) { } }
+  function listaDemo(col, f) {
+    let l = Object.entries(estado[col] || {}).map(([id, d]) => ({ ...limpo(d), id }));
+    if (f && f.campo) l = l.filter(x => x[f.campo] === f.valor);
+    if (f && f.limite) l = l.sort((a, b) => (b.criadoEm || '').localeCompare(a.criadoEm || '')).slice(0, f.limite);
+    return l;
+  }
+  function notificar(col) { ouvintes.filter(o => o.col === col).forEach(o => o.cb(listaDemo(col, o.f))); }
+  function reiniciarDemo() { localStorage.removeItem(CHAVE); sessionStorage.clear(); location.reload(); }
+
+  // ---------- LEITURA ----------
+  // Observa uma coleção em tempo real. f = {campo,valor} (igualdade) ou {limite} (mais recentes). Retorna função para parar.
+  function observar(col, cb, f = {}) {
+    if (MODO_DEMO) {
+      const o = { col, cb, f }; ouvintes.push(o);
+      setTimeout(() => cb(listaDemo(col, f)), 0);
+      return () => { ouvintes = ouvintes.filter(x => x !== o); };
+    }
+    let q = fs.collection(col);
+    if (f.campo) q = q.where(f.campo, '==', f.valor);
+    else if (f.limite) q = q.orderBy('criadoEm', 'desc').limit(f.limite);
+    return q.onSnapshot(s => cb(s.docs.map(d => ({ ...d.data(), id: d.id }))), e => console.error('Erro ao ler', col, e));
+  }
+  async function listar(col) {
+    if (MODO_DEMO) return listaDemo(col);
+    const s = await fs.collection(col).get();
+    return s.docs.map(d => ({ ...d.data(), id: d.id }));
+  }
+  async function obter(col, id) {
+    if (MODO_DEMO) { const d = (estado[col] || {})[id]; return d ? { ...limpo(d), id } : null; }
+    const s = await fs.collection(col).doc(id).get();
+    return s.exists ? { ...s.data(), id: s.id } : null;
+  }
+
+  // ---------- ESCRITA (sempre mescla; nunca apaga) ----------
+  async function salvar(col, id, dados) {
+    if (MODO_DEMO) { estado[col] = estado[col] || {}; estado[col][id] = { ...(estado[col][id] || {}), ...limpo(dados) }; salvarDemo(); notificar(col); return id; }
+    await fs.collection(col).doc(id).set(limpo(dados), { merge: true });
+    return id;
+  }
+  async function criar(col, dados) { return salvar(col, MODO_DEMO ? novoId() : fs.collection(col).doc().id, dados); }
+
+  // Várias gravações de uma vez. ops = [{col, id?, dados}] (sem id → id automático). Blocos de 400.
+  async function lote(ops) {
+    if (MODO_DEMO) {
+      const cols = new Set();
+      ops.forEach(o => { estado[o.col] = estado[o.col] || {}; const id = o.id || novoId(); estado[o.col][id] = { ...(estado[o.col][id] || {}), ...limpo(o.dados) }; cols.add(o.col); });
+      salvarDemo(); cols.forEach(notificar); return;
+    }
+    for (let i = 0; i < ops.length; i += 400) {
+      const b = fs.batch();
+      ops.slice(i, i + 400).forEach(o => b.set(o.id ? fs.collection(o.col).doc(o.id) : fs.collection(o.col).doc(), limpo(o.dados), { merge: true }));
+      await b.commit();
+    }
+  }
+
+  // ---------- NOME DE USUÁRIO ÚNICO ----------
+  async function nomeLivre(nome) { return !(await obter('nomesUsuario', nome)); }
+  // Cria o perfil e reserva o nome juntos. Se o nome já existir, a regra do Firestore recusa.
+  async function cadastrarPerfil(uid, perfil) {
+    if (!(await nomeLivre(perfil.nomeUsuario))) throw new Error('Este nome de usuário já está em uso.');
+    if (MODO_DEMO) { estado.nomesUsuario[perfil.nomeUsuario] = { uid }; estado.usuarios[uid] = limpo(perfil); salvarDemo(); return; }
+    const b = fs.batch();
+    b.set(fs.collection('nomesUsuario').doc(perfil.nomeUsuario), { uid });
+    b.set(fs.collection('usuarios').doc(uid), limpo(perfil));
+    await b.commit();
+  }
+
+  // ---------- AUTENTICAÇÃO ----------
+  function aoMudarAuth(cb) {
+    cbAuth = cb;
+    if (MODO_DEMO) { const uid = sessionStorage.getItem('demo_uid'); cb(uid && estado.contas[uid] ? { uid, email: estado.contas[uid] } : null); return; }
+    auth.onAuthStateChanged(u => cb(u ? { uid: u.uid, email: u.email } : null));
+  }
+  async function entrar(email, senha) {
+    if (MODO_DEMO) {
+      const uid = Object.keys(estado.contas).find(k => estado.contas[k].toLowerCase() === email.trim().toLowerCase());
+      if (!uid) throw { code: 'auth/user-not-found' };
+      sessionStorage.setItem('demo_uid', uid); cbAuth({ uid, email: estado.contas[uid] }); return;
+    }
+    await auth.signInWithEmailAndPassword(email, senha);
+  }
+  async function cadastrar(email, senha) {
+    if (MODO_DEMO) {
+      if (Object.values(estado.contas).some(e => e.toLowerCase() === email.toLowerCase())) throw { code: 'auth/email-already-in-use' };
+      const uid = 'u_' + novoId(); estado.contas[uid] = email; salvarDemo();
+      sessionStorage.setItem('demo_uid', uid); cbAuth({ uid, email }); return;
+    }
+    await auth.createUserWithEmailAndPassword(email, senha);
+  }
+  async function sair() {
+    if (MODO_DEMO) { sessionStorage.removeItem('demo_uid'); cbAuth(null); return; }
+    await auth.signOut();
+  }
+
+  return { iniciar, observar, listar, obter, salvar, criar, lote, nomeLivre, cadastrarPerfil, aoMudarAuth, entrar, cadastrar, sair, reiniciarDemo };
+})();
