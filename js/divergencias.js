@@ -217,7 +217,60 @@ function telaLista(el, status) {
   App.aoDivs = desenhar; desenhar();
 }
 TELAS.pendentes = el => telaLista(el, 'pendente');
-TELAS.resolvidas = el => telaLista(el, 'resolvido');
+TELAS.resolvidas = function (el) {
+  const unis = unidadesDoUsuario();
+  el.innerHTML = `<div class="cartao"><div class="filtros" id="flt"></div>
+    <p class="mudo">A tela abre sem buscar nada. Escolha os filtros e clique em Buscar — só aí o sistema consulta o banco.</p>
+    <div style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center">
+      <button class="btn" id="btn-buscar">🔍 Buscar</button><span id="rel"></span></div></div>
+    <div class="cartao" id="lst"><p class="vazio">Nenhuma busca feita ainda.</p></div>`;
+  const ler = montarFiltros($('#flt', el), [
+    { id: 'un', rotulo: 'Unidade', tipo: 'select', opcoes: [['', 'Selecione…'], ['todas', 'Todas as minhas unidades'], ...unis.map(u => [u.id, u.nome])] },
+    { id: 'sit', rotulo: 'Situação', tipo: 'select', opcoes: [['', 'Todas'], ['FALTA', 'FALTA'], ['SOBRA', 'SOBRA']] },
+    { id: 'mapa', rotulo: 'Grandeza (mapa)', tipo: 'select', opcoes: [['', 'Todas'], ...mapasDaBase().map(m => [m, m])] },
+    { id: 'de', rotulo: 'Período inicial (resolução)', tipo: 'date' },
+    { id: 'ate', rotulo: 'Período final (resolução)', tipo: 'date' },
+    { id: 'busca', rotulo: 'Buscar código/descrição', tipo: 'text', ph: 'Digite para buscar' }
+  ], () => {});
+  let listaAtual = [], buscou = false;
+  Relatorios.botoes($('#rel', el), () => {
+    if (!buscou) throw new Error('Faça uma busca primeiro, depois gere o relatório.');
+    const f = ler();
+    const partes = [f.un && f.un !== 'todas' ? (unis.find(u => u.id === f.un)?.nome || f.un) : 'Todas as unidades'];
+    if (f.de || f.ate) partes.push(`Resolvidas de ${f.de ? dataCurta(f.de + 'T12:00:00') : '…'} até ${f.ate ? dataCurta(f.ate + 'T12:00:00') : '…'}`);
+    if (f.sit) partes.push(f.sit);
+    if (f.mapa) partes.push('Grandeza ' + f.mapa);
+    return dadosRelatorioDivergencias('Relatório de Divergências Resolvidas', listaAtual, true, partes.join(' · '));
+  });
+  $('#btn-buscar', el).onclick = async () => {
+    const f = ler();
+    if (!f.un) { toast('Selecione a unidade (ou "Todas as minhas unidades") para buscar.', 'erro'); return; }
+    if (f.de && f.ate && f.de > f.ate) { toast('O período inicial está depois do período final.', 'erro'); return; }
+    const btn = $('#btn-buscar', el); btn.disabled = true; btn.textContent = 'Buscando…';
+    try {
+      const ids = f.un === 'todas' ? (ehAdmin() ? null : unis.map(u => u.id)) : [f.un];
+      let l = await DB.buscarResolvidas(ids, f.de, f.ate);
+      const b = semAcento(f.busca);
+      l = l.filter(d => (!f.sit || d.situacao === f.sit) && (!f.mapa || d.mapa === f.mapa)
+        && (!b || semAcento(d.codigoProduto).includes(b) || semAcento(d.descricao).includes(b)))
+        .sort((x, y) => (y.resolvidoEm || '').localeCompare(x.resolvidoEm || ''));
+      listaAtual = l; buscou = true;
+      $('#lst', el).innerHTML = `<p class="mudo">${l.length} registro(s) encontrado(s)</p>` + tabela([
+        { t: 'Unidade', v: d => esc(d.unidadeNome) },
+        { t: 'Produto', v: d => `<b>${esc(d.codigoProduto)}</b> ${esc(d.descricao)}<br><small class="mudo">${esc(d.fornecedor)} · ${esc(d.grade)} · ${esc(d.mapa)}</small>` },
+        { t: 'Situação', v: d => badgeSit(d.situacao) }, { t: 'Qtd', v: d => numero(d.quantidade) }, { t: 'Valor (custo)', v: d => moeda(valorDiv(d)) },
+        { t: 'Observação', v: d => esc(d.observacao) },
+        { t: 'Resolvida em', v: d => dataHora(d.resolvidoEm) }, { t: 'Dias p/ resolver', v: d => `<span class="dias">${diasDiv(d)}</span>` },
+        { t: 'Resolução', v: d => `${esc(d.observacaoResolucao)}<br><small class="mudo">por ${esc(d.resolvidoPor)}</small>` }
+      ], l, 'Nenhuma divergência resolvida com esses filtros.');
+    } catch (e) {
+      const msg = /index/i.test(e.message || '')
+        ? 'O Firebase pediu para criar um índice para esta busca. Abra o link que aparece no erro do console do navegador, clique em criar e tente de novo em alguns minutos.'
+        : traduzirErro(e);
+      $('#lst', el).innerHTML = `<p class="erro">${esc(msg)}</p>`;
+    } finally { btn.disabled = false; btn.textContent = '🔍 Buscar'; }
+  };
+};
 
 /* ---------- TELA: histórico de ações ---------- */
 TELAS.historico = function (el) {

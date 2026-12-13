@@ -22,7 +22,7 @@ body:has(#aviso-demo:not([hidden])){padding-top:20px}
 .btn.sec:hover{background:var(--azul-md)}
 .btn.verde{background:var(--verde)} .btn.verm{background:var(--verm)}
 .btn.peq{min-height:38px;padding:.4rem .8rem;font-size:.9rem}
-.btn-icone{background:#fff;border:2px solid var(--borda);border-radius:var(--r);font-size:1.4rem;width:48px;height:48px;cursor:pointer;display:none}
+.btn-icone{background:#fff;border:2px solid var(--borda);border-radius:var(--r);font-size:1.4rem;width:48px;height:48px;cursor:pointer;display:block;flex:none}
 :focus-visible{outline:3px solid #7fb8f5;outline-offset:2px}
 label{display:block;font-weight:600;margin:.8rem 0 .25rem;font-size:.95rem}
 input,select,textarea{width:100%;font:inherit;font-size:1rem;padding:.7rem .8rem;min-height:48px;border:2px solid var(--borda);border-radius:var(--r);background:#fff;color:var(--txt)}
@@ -135,3 +135,13 @@ tr.alto td{background:#fff0f0}
 /* Ajuste com o aviso de demonstração visível */
 body:has(#aviso-demo:not([hidden])) .topo{top:20px}
 body:has(#aviso-demo:not([hidden])) #menu{top:20px;height:calc(100vh - 20px)}
+
+/* Barra lateral recolhida (computador): só ícones */
+@media(min-width:861px){
+  body.menu-recolhido #menu{width:76px;padding:1rem .5rem}
+  body.menu-recolhido .menu-topo span,body.menu-recolhido .menu-nome{display:none}
+  body.menu-recolhido #menu-links a{justify-content:center;padding:.8rem .4rem}
+  body.menu-recolhido #btn-sair{font-size:0}
+  body.menu-recolhido #btn-sair::after{content:'⏻';font-size:1.1rem}
+}
+#menu{transition:width .2s}

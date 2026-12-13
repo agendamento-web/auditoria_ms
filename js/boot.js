@@ -1,6 +1,13 @@
 /* Inicialização: liga o Firebase (ou o modo demonstração), o menu e o service worker. */
 document.addEventListener('DOMContentLoaded', async () => {
-  $('#btn-menu').onclick = () => $('#menu').classList.toggle('aberto');
+  if (localStorage.getItem('menu_recolhido') === '1') document.body.classList.add('menu-recolhido');
+  $('#btn-menu').onclick = () => {
+    if (window.innerWidth <= 860) $('#menu').classList.toggle('aberto');
+    else {
+      document.body.classList.toggle('menu-recolhido');
+      localStorage.setItem('menu_recolhido', document.body.classList.contains('menu-recolhido') ? '1' : '0');
+    }
+  };
   $('#btn-sair').onclick = sair;
   try {
     await DB.iniciar();

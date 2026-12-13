@@ -105,7 +105,7 @@ function telaPermitida(id) {
 }
 
 function montarMenu() {
-  $('#menu-links').innerHTML = MENU.filter(m => telaPermitida(m.id)).map(m => `<a href="#${m.id}" data-id="${m.id}"><span>${m.ic}</span>${esc(m.nome)}</a>`).join('');
+  $('#menu-links').innerHTML = MENU.filter(m => telaPermitida(m.id)).map(m => `<a href="#${m.id}" data-id="${m.id}" title="${esc(m.nome)}"><span>${m.ic}</span><span class="menu-nome">${esc(m.nome)}</span></a>`).join('');
 }
 
 function navegar() {

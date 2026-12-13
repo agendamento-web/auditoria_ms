@@ -102,6 +102,29 @@ const DB = (() => {
     await b.commit();
   }
 
+  // Busca resolvidas NO BANCO, só quando a pessoa clica em Buscar (economiza leitura).
+  // unidadesIds: lista de unidades a consultar (null = todas, só admin). de/ate: 'AAAA-MM-DD' ou ''.
+  async function buscarResolvidas(unidadesIds, de, ate) {
+    const deISO = de ? new Date(de + 'T00:00:00').toISOString() : '';
+    const ateISO = ate ? new Date(ate + 'T23:59:59.999').toISOString() : '';
+    if (MODO_DEMO) {
+      return listaDemo('divergencias').filter(d => d.status === 'resolvido'
+        && (!unidadesIds || unidadesIds.includes(d.unidadeId))
+        && (!deISO || (d.resolvidoEm || '') >= deISO) && (!ateISO || (d.resolvidoEm || '') <= ateISO));
+    }
+    const consultas = (unidadesIds && unidadesIds.length ? unidadesIds : [null]).map(async un => {
+      let q = fs.collection('divergencias').where('status', '==', 'resolvido');
+      if (un) q = q.where('unidadeId', '==', un);
+      if (deISO) q = q.where('resolvidoEm', '>=', deISO);
+      if (ateISO) q = q.where('resolvidoEm', '<=', ateISO);
+      const snap = await q.get();
+      return snap.docs.map(d => ({ ...d.data(), id: d.id }));
+    });
+    const listas = await Promise.all(consultas);
+    const mapa = {}; listas.flat().forEach(d => mapa[d.id] = d);
+    return Object.values(mapa);
+  }
+
   // ---------- AUTENTICAÇÃO ----------
   function aoMudarAuth(cb) {
     cbAuth = cb;
@@ -145,5 +168,5 @@ const DB = (() => {
     await auth.signOut();
   }
 
-  return { iniciar, observar, listar, obter, salvar, criar, lote, nomeLivre, cadastrarPerfil, aoMudarAuth, entrar, recuperarSenha, trocarSenha, sair, reiniciarDemo };
+  return { iniciar, observar, listar, obter, salvar, criar, lote, nomeLivre, cadastrarPerfil, buscarResolvidas, aoMudarAuth, entrar, recuperarSenha, trocarSenha, sair, reiniciarDemo };
 })();
