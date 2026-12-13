@@ -16,12 +16,12 @@
    são as regras do arquivo firestore.rules).
    ============================================================ */
 const firebaseConfig = {
-  apiKey: "SUA_API_KEY",                     // ← cole aqui
-  authDomain: "SEU_AUTH_DOMAIN",             // ← cole aqui
-  projectId: "SEU_PROJECT_ID",               // ← cole aqui
-  storageBucket: "SEU_STORAGE_BUCKET",       // ← cole aqui
-  messagingSenderId: "SEU_MESSAGING_SENDER_ID", // ← cole aqui
-  appId: "SEU_APP_ID"                        // ← cole aqui
+  apiKey: "AIzaSyCZlCCCLNv0yGeaVvRkRyMxL6iHPyT3luI",                     // ← cole aqui
+  authDomain: "auditoria-ms-44af9.firebaseapp.com",             // ← cole aqui
+  projectId: "auditoria-ms-44af9",               // ← cole aqui
+  storageBucket: "auditoria-ms-44af9.firebasestorage.app",       // ← cole aqui
+  messagingSenderId: "346574718048", // ← cole aqui
+  appId: "1:346574718048:web:ef0c569d410779f2fdef05"                        // ← cole aqui
 };
 
 // Modo demonstração: ativo enquanto houver algum placeholder.
