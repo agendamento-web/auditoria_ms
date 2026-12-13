@@ -176,7 +176,7 @@ function telaLista(el, status) {
   const unis = unidadesDoUsuario();
   el.innerHTML = `<div class="cartao"><div class="filtros" id="flt"></div><div id="rel" style="margin-top:.6rem"></div></div><div class="cartao" id="lst"></div>`;
   const ler = montarFiltros($('#flt', el), [
-    { id: 'un', rotulo: 'Unidade', tipo: 'select', opcoes: [['', 'Todas'], ...unis.map(u => [u.id, u.nome])] },
+    { id: 'uns', rotulo: 'Unidades (nenhuma marcada = todas)', tipo: 'checks', opcoes: unis.map(u => [u.id, u.nome]) },
     { id: 'sit', rotulo: 'Situação', tipo: 'select', opcoes: [['', 'Todas'], ['FALTA', 'FALTA'], ['SOBRA', 'SOBRA']] },
     { id: 'mapa', rotulo: 'Grandeza (mapa)', tipo: 'select', opcoes: [['', 'Todas'], ...mapasDaBase().map(m => [m, m])] },
     { id: 'busca', rotulo: 'Buscar código/descrição', tipo: 'text', ph: 'Digite para buscar' }
@@ -185,7 +185,7 @@ function telaLista(el, status) {
   let listaAtual = [];
   Relatorios.botoes($('#rel', el), () => {
     const f = ler();
-    const partes = [f.un ? (unis.find(u => u.id === f.un)?.nome || f.un) : 'Todas as unidades'];
+    const partes = [f.uns.length ? unis.filter(u => f.uns.includes(u.id)).map(u => u.nome).join(', ') : 'Todas as unidades'];
     if (f.sit) partes.push(f.sit);
     if (f.mapa) partes.push('Grandeza ' + f.mapa);
     if (f.busca) partes.push('Busca: ' + f.busca);
@@ -193,7 +193,7 @@ function telaLista(el, status) {
   });
   function desenhar() {
     const f = ler(), b = semAcento(f.busca);
-    const l = App.divergencias.filter(d => d.status === status && (!f.un || d.unidadeId === f.un) && (!f.sit || d.situacao === f.sit) && (!f.mapa || d.mapa === f.mapa)
+    const l = App.divergencias.filter(d => d.status === status && (!f.uns.length || f.uns.includes(d.unidadeId)) && (!f.sit || d.situacao === f.sit) && (!f.mapa || d.mapa === f.mapa)
       && (!b || semAcento(d.codigoProduto).includes(b) || semAcento(d.descricao).includes(b)))
       .sort((x, y) => resolvida ? (y.resolvidoEm || '').localeCompare(x.resolvidoEm || '') : diasDiv(y) - diasDiv(x));
     listaAtual = l;
@@ -225,7 +225,7 @@ TELAS.resolvidas = function (el) {
       <button class="btn" id="btn-buscar">🔍 Buscar</button><span id="rel"></span></div></div>
     <div class="cartao" id="lst"><p class="vazio">Nenhuma busca feita ainda.</p></div>`;
   const ler = montarFiltros($('#flt', el), [
-    { id: 'un', rotulo: 'Unidade', tipo: 'select', opcoes: [['', 'Selecione…'], ['todas', 'Todas as minhas unidades'], ...unis.map(u => [u.id, u.nome])] },
+    { id: 'uns', rotulo: 'Unidades (marque uma ou mais)', tipo: 'checks', opcoes: unis.map(u => [u.id, u.nome]) },
     { id: 'sit', rotulo: 'Situação', tipo: 'select', opcoes: [['', 'Todas'], ['FALTA', 'FALTA'], ['SOBRA', 'SOBRA']] },
     { id: 'mapa', rotulo: 'Grandeza (mapa)', tipo: 'select', opcoes: [['', 'Todas'], ...mapasDaBase().map(m => [m, m])] },
     { id: 'de', rotulo: 'Período inicial (resolução)', tipo: 'date' },
@@ -236,7 +236,7 @@ TELAS.resolvidas = function (el) {
   Relatorios.botoes($('#rel', el), () => {
     if (!buscou) throw new Error('Faça uma busca primeiro, depois gere o relatório.');
     const f = ler();
-    const partes = [f.un && f.un !== 'todas' ? (unis.find(u => u.id === f.un)?.nome || f.un) : 'Todas as unidades'];
+    const partes = [f.uns.length ? unis.filter(u => f.uns.includes(u.id)).map(u => u.nome).join(', ') : 'Todas as unidades'];
     if (f.de || f.ate) partes.push(`Resolvidas de ${f.de ? dataCurta(f.de + 'T12:00:00') : '…'} até ${f.ate ? dataCurta(f.ate + 'T12:00:00') : '…'}`);
     if (f.sit) partes.push(f.sit);
     if (f.mapa) partes.push('Grandeza ' + f.mapa);
@@ -244,11 +244,11 @@ TELAS.resolvidas = function (el) {
   });
   $('#btn-buscar', el).onclick = async () => {
     const f = ler();
-    if (!f.un) { toast('Selecione a unidade (ou "Todas as minhas unidades") para buscar.', 'erro'); return; }
+    if (!f.uns.length) { toast('Marque pelo menos uma unidade para buscar.', 'erro'); return; }
     if (f.de && f.ate && f.de > f.ate) { toast('O período inicial está depois do período final.', 'erro'); return; }
     const btn = $('#btn-buscar', el); btn.disabled = true; btn.textContent = 'Buscando…';
     try {
-      const ids = f.un === 'todas' ? (ehAdmin() ? null : unis.map(u => u.id)) : [f.un];
+      const ids = f.uns;
       let l = await DB.buscarResolvidas(ids, f.de, f.ate);
       const b = semAcento(f.busca);
       l = l.filter(d => (!f.sit || d.situacao === f.sit) && (!f.mapa || d.mapa === f.mapa)
@@ -283,7 +283,7 @@ TELAS.historico = function (el) {
     const antigo = ler();
     ler = montarFiltros($('#flt', el), [
       { id: 'us', rotulo: 'Usuário', tipo: 'select', opcoes: [['', 'Todos'], ...usuarios.map(u => [u, u])] },
-      { id: 'un', rotulo: 'Unidade', tipo: 'select', opcoes: [['', 'Todas'], ...unis.map(u => [u.id, u.nome])] },
+      { id: 'uns', rotulo: 'Unidades (nenhuma marcada = todas)', tipo: 'checks', opcoes: unis.map(u => [u.id, u.nome]) },
       { id: 'de', rotulo: 'De', tipo: 'date' }, { id: 'ate', rotulo: 'Até', tipo: 'date' }
     ], desenhar);
     Object.entries(antigo).forEach(([k, v]) => { const i = $(`[data-f="${k}"]`, el); if (i) i.value = v; });

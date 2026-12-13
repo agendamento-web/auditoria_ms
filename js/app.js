@@ -70,8 +70,14 @@ const pedirTexto = (titulo, rotulo) => new Promise(res => modal({
 function montarFiltros(el, campos, aoMudar) {
   el.innerHTML = campos.map(c => `<div class="filtro"><label>${esc(c.rotulo)}</label>${c.tipo === 'select'
     ? `<select data-f="${c.id}">${c.opcoes.map(o => `<option value="${esc(o[0])}">${esc(o[1])}</option>`).join('')}</select>`
+    : c.tipo === 'checks'
+    ? `<div class="checks" data-checks="${c.id}">${c.opcoes.map(o => `<label class="check"><input type="checkbox" value="${esc(o[0])}" ${c.marcadas && c.marcadas.includes(o[0]) ? 'checked' : ''}> ${esc(o[1])}</label>`).join('') || '<span class="mudo">Nenhuma unidade</span>'}</div>`
     : `<input data-f="${c.id}" type="${c.tipo}" placeholder="${esc(c.ph || '')}">`}</div>`).join('');
-  const ler = () => Object.fromEntries([...el.querySelectorAll('[data-f]')].map(i => [i.dataset.f, i.value.trim()]));
+  const ler = () => {
+    const o = Object.fromEntries([...el.querySelectorAll('[data-f]')].map(i => [i.dataset.f, i.value.trim()]));
+    el.querySelectorAll('[data-checks]').forEach(g => o[g.dataset.checks] = [...g.querySelectorAll('input:checked')].map(i => i.value));
+    return o;
+  };
   el.addEventListener('input', () => aoMudar(ler()));
   return ler;
 }

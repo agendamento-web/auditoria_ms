@@ -188,14 +188,25 @@ TELAS.admin = function (el) {
     };
   }
 
-  /* ----- Parâmetros do macro ----- */
+  /* ----- Parâmetros do macro: base de inventário POR UNIDADE ----- */
   function abaConfig() {
-    area().innerHTML = `<div class="cartao"><h2>Parâmetros do macro</h2><p class="mudo">Base usada para calcular % de divergência e acuracidade no painel: valor total (R$) de estoque inventariado. % divergência = (falta + sobra em aberto) ÷ base. Ajuste conforme a fórmula da planilha do Frank.</p>
-      <label>Base de inventário (R$)</label><input id="c-base" type="number" min="0" step="0.01" value="${Number(App.config.baseInventario) || 0}"><button class="btn" id="c-ok" style="margin-top:1rem">Salvar parâmetro</button></div>`;
+    const unis = App.unidades.filter(u => u.ativa !== false);
+    const geral = unis.reduce((s2, u) => s2 + (Number(u.baseInventario) || 0), 0);
+    area().innerHTML = `<div class="cartao"><h2>Parâmetros do macro — base de inventário por unidade</h2>
+      <p class="mudo">Base = valor total (R$) do estoque inventariado de cada central/loja. O painel usa a base da(s) unidade(s) selecionada(s); sem seleção, soma todas. % divergência = (falta + sobra em aberto) ÷ base. Atualize só quando houver inventário geral novo.</p>
+      ${unis.map(u => `<label>${esc(u.nome)} — base de inventário (R$)</label><input type="number" min="0" step="0.01" data-base="${esc(u.id)}" value="${Number(u.baseInventario) || 0}">`).join('') || '<p class="vazio">Nenhuma unidade ativa.</p>'}
+      <p style="margin-top:1rem">Base geral (soma de todas): <b>${moeda(geral)}</b></p>
+      <button class="btn" id="c-ok" style="margin-top:.5rem">Salvar parâmetros</button></div>`;
     $('#c-ok', area()).onclick = async () => {
-      const v = Number($('#c-base').value) || 0; const antes = App.config.baseInventario;
-      await DB.salvar('config', 'geral', { baseInventario: v, atualizadoEm: agora(), atualizadoPor: App.perfil.nomeUsuario }); App.config.baseInventario = v;
-      await registrarHistorico({ acao: 'Alterou parâmetro', entidade: 'config', entidadeId: 'geral', detalhes: 'Base de inventário', antes: { baseInventario: antes }, depois: { baseInventario: v } }); toast('Parâmetro salvo.');
+      for (const inp of area().querySelectorAll('[data-base]')) {
+        const u = App.unidades.find(x => x.id === inp.dataset.base);
+        const v = Number(inp.value) || 0;
+        if ((Number(u.baseInventario) || 0) === v) continue;
+        await DB.salvar('unidades', u.id, { baseInventario: v });
+        await registrarHistorico({ acao: 'Alterou parâmetro', entidade: 'unidade', entidadeId: u.id, detalhes: 'Base de inventário de ' + u.nome, antes: { baseInventario: Number(u.baseInventario) || 0 }, depois: { baseInventario: v } });
+        u.baseInventario = v;
+      }
+      toast('Parâmetros salvos.'); abaConfig();
     };
   }
 

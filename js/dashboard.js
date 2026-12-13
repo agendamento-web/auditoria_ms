@@ -15,19 +15,19 @@ TELAS.dashboard = function (el) {
       <div class="cartao"><h3>Ranking de centrais/lojas</h3><canvas id="g4"></canvas></div>
     </div><div class="cartao"><h3>Pendências mais antigas</h3><div id="antigas"></div></div>`;
   const ler = montarFiltros($('#flt', el), [
-    { id: 'un', rotulo: 'Unidade', tipo: 'select', opcoes: [['', 'Todas as minhas unidades'], ...unis.map(u => [u.id, u.nome])] },
+    { id: 'uns', rotulo: 'Unidades (marque uma ou mais; nenhuma = todas)', tipo: 'checks', opcoes: unis.map(u => [u.id, u.nome]) },
     { id: 'de', rotulo: 'Resolvidas de', tipo: 'date' }, { id: 'ate', rotulo: 'Resolvidas até', tipo: 'date' }
   ], () => desenhar());
 
   Relatorios.botoes($('#rel', el), () => {
     const f = ler();
-    const unNome = f.un ? (unis.find(u => u.id === f.un)?.nome || f.un) : 'Todas as minhas unidades';
+    const unNome = f.uns.length ? unis.filter(u => f.uns.includes(u.id)).map(u => u.nome).join(', ') : 'Todas as minhas unidades';
     const periodo = (f.de || f.ate) ? ` · Resolvidas de ${f.de ? dataCurta(f.de + 'T12:00:00') : '…'} até ${f.ate ? dataCurta(f.ate + 'T12:00:00') : '…'}` : '';
-    const pend = App.divergencias.filter(d => d.status === 'pendente' && (!f.un || d.unidadeId === f.un));
-    const res = App.divergencias.filter(d => d.status === 'resolvido' && (!f.un || d.unidadeId === f.un) && noPeriodo(d.resolvidoEm || d.criadoEm, f.de, f.ate));
+    const pend = App.divergencias.filter(d => d.status === 'pendente' && (!f.uns.length || f.uns.includes(d.unidadeId)));
+    const res = App.divergencias.filter(d => d.status === 'resolvido' && (!f.uns.length || f.uns.includes(d.unidadeId)) && noPeriodo(d.resolvidoEm || d.criadoEm, f.de, f.ate));
     const somaSit = (arr, sit) => arr.filter(d => d.situacao === sit).reduce((s2, d) => s2 + valorDiv(d), 0);
-    const base = Number(App.config.baseInventario) || 0;
-    const pct = base && !f.un ? ((somaSit(pend, 'FALTA') + somaSit(pend, 'SOBRA')) / base) * 100 : null;
+    const base = (f.uns.length ? unis.filter(u => f.uns.includes(u.id)) : unis).reduce((s2, u) => s2 + (Number(u.baseInventario) || 0), 0);
+    const pct = base ? ((somaSit(pend, 'FALTA') + somaSit(pend, 'SOBRA')) / base) * 100 : null;
     const fmtPct = p => p === null ? '—' : p.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%';
     return {
       titulo: 'Relatório do Painel — Macro de Divergências', subtitulo: unNome + periodo,
@@ -59,19 +59,20 @@ TELAS.dashboard = function (el) {
     // recria canvases se foram trocados por aviso
     const f = ler();
     // Pendência em aberto conta sempre; o período filtra só as resolvidas (pela data da resolução).
-    const todas = App.divergencias.filter(d => (!f.un || d.unidadeId === f.un) &&
+    const todas = App.divergencias.filter(d => (!f.uns.length || f.uns.includes(d.unidadeId)) &&
       (d.status === 'pendente' || (d.status === 'resolvido' && noPeriodo(d.resolvidoEm || d.criadoEm, f.de, f.ate))));
     const pend = todas.filter(d => d.status === 'pendente'), res = todas.filter(d => d.status === 'resolvido');
     const falta = soma(pend, 'FALTA'), sobra = soma(pend, 'SOBRA');
-    const base = Number(App.config.baseInventario) || 0;
-    const pct = base && !f.un ? ((falta.valor + sobra.valor) / base) * 100 : null;
+    const unisSel = f.uns.length ? unis.filter(u => f.uns.includes(u.id)) : unis;
+    const base = unisSel.reduce((s2, u) => s2 + (Number(u.baseInventario) || 0), 0);
+    const pct = base ? ((falta.valor + sobra.valor) / base) * 100 : null;
     const fmtPct = p => p === null ? '—' : p.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%';
     $('#kpis', el).innerHTML = `
       <div class="kpi"><small>Pendentes</small><b>${numero(pend.length)}</b></div>
       <div class="kpi bom"><small>Resolvidas</small><b>${numero(res.length)}</b></div>
       <div class="kpi falta"><small>Total em FALTA (aberto)</small><b>${moeda(falta.valor)}</b><small>${numero(falta.qtd)} peça(s)</small></div>
       <div class="kpi sobra"><small>Total em SOBRA (aberto)</small><b>${moeda(sobra.valor)}</b><small>${numero(sobra.qtd)} peça(s)</small></div>
-      <div class="kpi"><small>% de divergência</small><b>${fmtPct(pct)}</b>${f.un ? '<small>base de inventário é geral</small>' : !base ? '<small>defina a base em Administração</small>' : ''}</div>
+      <div class="kpi"><small>% de divergência</small><b>${fmtPct(pct)}</b>${!base ? '<small>defina a base em Administração → Parâmetros</small>' : `<small>base: ${moeda(base)}</small>`}</div>
       <div class="kpi bom"><small>Acuracidade</small><b>${fmtPct(pct === null ? null : 100 - pct)}</b></div>`;
 
     grafico('g1', { type: 'doughnut', data: { labels: ['Pendentes', 'Resolvidas'], datasets: [{ data: [pend.length, res.length], backgroundColor: ['#e8a317', '#1f9d55'] }] } });

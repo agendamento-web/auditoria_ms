@@ -145,3 +145,6 @@ body:has(#aviso-demo:not([hidden])) #menu{top:20px;height:calc(100vh - 20px)}
   body.menu-recolhido #btn-sair::after{content:'⏻';font-size:1.1rem}
 }
 #menu{transition:width .2s}
+
+.checks{display:flex;flex-direction:column;gap:.3rem;max-height:160px;overflow:auto;background:#fff;border:2px solid var(--borda);border-radius:var(--r);padding:.5rem .7rem}
+.checks .check{display:flex;align-items:center;gap:.45rem;font-weight:500;cursor:pointer}
