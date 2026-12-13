@@ -63,7 +63,7 @@ service cloud.firestore {
       allow read: if ehAdmin() || (ativo() && resource.data.unidadeId in perfil().unidadesVinculadas);
       allow create: if (ehAdmin() || ehLider())
         && daUnidade(request.resource.data.unidadeId)
-        && request.resource.data.status in ['rascunho', 'pendente']
+        && (request.resource.data.status in ['rascunho', 'pendente'] || (ehAdmin() && request.resource.data.status == 'resolvido' && request.resource.data.migrado == true))
         && request.resource.data.criadoPorId == request.auth.uid;
       // Líder: só nas suas unidades, sem mudar a unidade de origem e sem mexer em valores congelados de itens já confirmados (recálculo é do admin).
       allow update: if ehAdmin() || (ehLider()

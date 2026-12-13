@@ -154,3 +154,5 @@ body:has(#aviso-demo:not([hidden])) #menu{top:20px;height:calc(100vh - 20px)}
 .dropdown summary::-webkit-details-marker{display:none}
 .dropdown summary::after{content:' ▾';color:var(--mudo)}
 .dropdown .checks{position:absolute;z-index:50;left:0;right:0;top:calc(100% + 4px);box-shadow:0 8px 24px rgba(20,50,79,.18)}
+
+body.menu-recolhido #btn-instalar .menu-nome { display: none; }
