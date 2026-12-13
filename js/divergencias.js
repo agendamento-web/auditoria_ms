@@ -174,7 +174,7 @@ TELAS.nova = function (el) {
 /* ---------- TELAS: pendências e resolvidas (mesma estrutura) ---------- */
 function telaLista(el, status) {
   const unis = unidadesDoUsuario();
-  el.innerHTML = `<div class="cartao"><div class="filtros" id="flt"></div></div><div class="cartao" id="lst"></div>`;
+  el.innerHTML = `<div class="cartao"><div class="filtros" id="flt"></div><div id="rel" style="margin-top:.6rem"></div></div><div class="cartao" id="lst"></div>`;
   const ler = montarFiltros($('#flt', el), [
     { id: 'un', rotulo: 'Unidade', tipo: 'select', opcoes: [['', 'Todas'], ...unis.map(u => [u.id, u.nome])] },
     { id: 'sit', rotulo: 'Situação', tipo: 'select', opcoes: [['', 'Todas'], ['FALTA', 'FALTA'], ['SOBRA', 'SOBRA']] },
@@ -182,11 +182,21 @@ function telaLista(el, status) {
     { id: 'busca', rotulo: 'Buscar código/descrição', tipo: 'text', ph: 'Digite para buscar' }
   ], () => desenhar());
   const resolvida = status === 'resolvido';
+  let listaAtual = [];
+  Relatorios.botoes($('#rel', el), () => {
+    const f = ler();
+    const partes = [f.un ? (unis.find(u => u.id === f.un)?.nome || f.un) : 'Todas as unidades'];
+    if (f.sit) partes.push(f.sit);
+    if (f.mapa) partes.push('Grandeza ' + f.mapa);
+    if (f.busca) partes.push('Busca: ' + f.busca);
+    return dadosRelatorioDivergencias(resolvida ? 'Relatório de Divergências Resolvidas' : 'Relatório de Pendências de Divergência', listaAtual, resolvida, partes.join(' · '));
+  });
   function desenhar() {
     const f = ler(), b = semAcento(f.busca);
     const l = App.divergencias.filter(d => d.status === status && (!f.un || d.unidadeId === f.un) && (!f.sit || d.situacao === f.sit) && (!f.mapa || d.mapa === f.mapa)
       && (!b || semAcento(d.codigoProduto).includes(b) || semAcento(d.descricao).includes(b)))
       .sort((x, y) => resolvida ? (y.resolvidoEm || '').localeCompare(x.resolvidoEm || '') : diasDiv(y) - diasDiv(x));
+    listaAtual = l;
     const cols = [
       { t: 'Unidade', v: d => esc(d.unidadeNome) },
       { t: 'Produto', v: d => `<b>${esc(d.codigoProduto)}</b> ${esc(d.descricao)}<br><small class="mudo">${esc(d.fornecedor)} · ${esc(d.grade)} · ${esc(d.mapa)}</small>` },

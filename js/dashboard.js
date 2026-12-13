@@ -7,7 +7,7 @@
 TELAS.dashboard = function (el) {
   const unis = unidadesDoUsuario();
   let graficos = [], paraRastr = null;
-  el.innerHTML = `<div id="alerta-preco"></div><div class="cartao"><div class="filtros" id="flt"></div></div><div class="kpis" id="kpis"></div>
+  el.innerHTML = `<div id="alerta-preco"></div><div class="cartao"><div class="filtros" id="flt"></div><p class="mudo">O período filtra só as resolvidas — pendência em aberto conta sempre.</p><div id="rel"></div></div><div class="kpis" id="kpis"></div>
     <div class="grade-graficos">
       <div class="cartao"><h3>Pendentes × Resolvidas</h3><canvas id="g1"></canvas></div>
       <div class="cartao"><h3>Falta × Sobra (quantidade e valor)</h3><canvas id="g2"></canvas></div>
@@ -16,9 +16,36 @@ TELAS.dashboard = function (el) {
     </div><div class="cartao"><h3>Pendências mais antigas</h3><div id="antigas"></div></div>`;
   const ler = montarFiltros($('#flt', el), [
     { id: 'un', rotulo: 'Unidade', tipo: 'select', opcoes: [['', 'Todas as minhas unidades'], ...unis.map(u => [u.id, u.nome])] },
-    { id: 'de', rotulo: 'De', tipo: 'date' }, { id: 'ate', rotulo: 'Até', tipo: 'date' }
+    { id: 'de', rotulo: 'Resolvidas de', tipo: 'date' }, { id: 'ate', rotulo: 'Resolvidas até', tipo: 'date' }
   ], () => desenhar());
 
+  Relatorios.botoes($('#rel', el), () => {
+    const f = ler();
+    const unNome = f.un ? (unis.find(u => u.id === f.un)?.nome || f.un) : 'Todas as minhas unidades';
+    const periodo = (f.de || f.ate) ? ` · Resolvidas de ${f.de ? dataCurta(f.de + 'T12:00:00') : '…'} até ${f.ate ? dataCurta(f.ate + 'T12:00:00') : '…'}` : '';
+    const pend = App.divergencias.filter(d => d.status === 'pendente' && (!f.un || d.unidadeId === f.un));
+    const res = App.divergencias.filter(d => d.status === 'resolvido' && (!f.un || d.unidadeId === f.un) && noPeriodo(d.resolvidoEm || d.criadoEm, f.de, f.ate));
+    const somaSit = (arr, sit) => arr.filter(d => d.situacao === sit).reduce((s2, d) => s2 + valorDiv(d), 0);
+    const base = Number(App.config.baseInventario) || 0;
+    const pct = base && !f.un ? ((somaSit(pend, 'FALTA') + somaSit(pend, 'SOBRA')) / base) * 100 : null;
+    const fmtPct = p => p === null ? '—' : p.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%';
+    return {
+      titulo: 'Relatório do Painel — Macro de Divergências', subtitulo: unNome + periodo,
+      arquivo: 'macro-divergencias', aba: 'Macro',
+      colunas: [{ t: 'Indicador', largura: 42 }, { t: 'Valor', largura: 24 }],
+      linhas: [
+        ['Pendências em aberto (registros)', pend.length],
+        ['Resolvidas no período (registros)', res.length],
+        ['Total em FALTA (aberto)', somaSit(pend, 'FALTA')],
+        ['Total em SOBRA (aberto)', somaSit(pend, 'SOBRA')],
+        ['Divergência total em aberto (falta + sobra)', somaSit(pend, 'FALTA') + somaSit(pend, 'SOBRA')],
+        ['Base de inventário', base || '—'],
+        ['% de divergência', fmtPct(pct)],
+        ['Acuracidade', fmtPct(pct === null ? null : 100 - pct)]
+      ],
+      totais: []
+    };
+  });
   const soma = (arr, sit) => { const a = arr.filter(d => d.situacao === sit); return { qtd: a.reduce((s, d) => s + (Number(d.quantidade) || 0), 0), valor: a.reduce((s, d) => s + valorDiv(d), 0) }; };
   const topo = (arr, chave, n = 6) => { const m = {}; arr.forEach(d => m[d[chave]] = (m[d[chave]] || 0) + 1); return Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, n); };
   const grafico = (id, cfg) => {
@@ -31,7 +58,9 @@ TELAS.dashboard = function (el) {
     graficos.forEach(g => g.destroy()); graficos = [];
     // recria canvases se foram trocados por aviso
     const f = ler();
-    const todas = App.divergencias.filter(d => ['pendente', 'resolvido'].includes(d.status) && (!f.un || d.unidadeId === f.un) && noPeriodo(d.criadoEm, f.de, f.ate));
+    // Pendência em aberto conta sempre; o período filtra só as resolvidas (pela data da resolução).
+    const todas = App.divergencias.filter(d => (!f.un || d.unidadeId === f.un) &&
+      (d.status === 'pendente' || (d.status === 'resolvido' && noPeriodo(d.resolvidoEm || d.criadoEm, f.de, f.ate))));
     const pend = todas.filter(d => d.status === 'pendente'), res = todas.filter(d => d.status === 'resolvido');
     const falta = soma(pend, 'FALTA'), sobra = soma(pend, 'SOBRA');
     const base = Number(App.config.baseInventario) || 0;
