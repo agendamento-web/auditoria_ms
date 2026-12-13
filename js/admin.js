@@ -97,7 +97,7 @@ TELAS.admin = function (el) {
   /* ----- Importação da base de produtos (.xlsx/.csv) ----- */
   function abaBase() {
     let itens = [];
-    area().innerHTML = `<div class="cartao"><h2>Importar base de produtos</h2><p class="mudo">Base atual: <b>${numero(Object.keys(App.produtos).length)}</b> produto(s). Colunas esperadas: código, fornecedor, descrição, grade, mapa, custo unitário, valor de venda. Produtos existentes (mesmo código) são atualizados; alterações de preço entram na rastreabilidade.</p>
+    area().innerHTML = `<div class="cartao"><h2>Importar base de produtos</h2><p class="mudo">Base atual: <b>${numero(Object.keys(App.produtos).length)}</b> produto(s). Colunas esperadas: código, fornecedor, descrição, grade, mapa, custo unitário, valor de venda. A identidade do produto é <b>código + grade (cor)</b>: o mesmo código em cores diferentes entra como produtos separados. A descrição é conferida — código + grade iguais com descrição diferente, ou repetidos no arquivo com custo diferente, viram <b>conflito</b> e não são importados até você corrigir a planilha. Alterações de preço entram na rastreabilidade.</p>
       <input type="file" id="i-arq" accept=".xlsx,.xls,.csv"><div id="i-prev"></div></div>`;
     $('#i-arq', area()).onchange = async ev => {
       const arq = ev.target.files[0]; if (!arq) return;
@@ -109,23 +109,42 @@ TELAS.admin = function (el) {
       } catch (e) { toast(e.message || 'Arquivo inválido.', 'erro'); }
     };
     function classificar(linhas) {
-      const mapa = {};
-      linhas.forEach(r => {
+      const mapa = {}, conflitos = [];
+      linhas.forEach((r, idx) => {
         const n = {}; Object.keys(r).forEach(k => n[semAcento(k)] = r[k]);
         const o = {}; for (const [campo, alts] of Object.entries(COLUNAS_IMPORT)) { const k = alts.find(a => a in n); o[campo] = k !== undefined ? n[k] : ''; }
-        const p = { codigo: String(o.codigo).trim(), fornecedor: String(o.fornecedor).trim(), descricao: String(o.descricao).trim(), grade: String(o.grade).trim(), mapa: String(o.mapa).trim(), custoUnitario: parseNum(o.custoUnitario), valorVenda: parseNum(o.valorVenda) };
-        if (!p.codigo) { mapa['_erro' + Object.keys(mapa).length] = { ...p, tipo: 'erro' }; return; }
-        const at = App.produtos[idProd(p.codigo)];
-        p.at = at || null; p.tipo = !at ? 'novo' : CAMPOS_PROD.some(c => String(at[c] ?? '') !== String(p[c] ?? '')) ? 'atualizado' : 'igual';
-        mapa[idProd(p.codigo)] = p; // código repetido no arquivo: vale o último
+        const p = { codigo: String(o.codigo).trim(), fornecedor: String(o.fornecedor).trim(), descricao: String(o.descricao).trim(), grade: String(o.grade).trim(), mapa: String(o.mapa).trim(), custoUnitario: parseNum(o.custoUnitario), valorVenda: parseNum(o.valorVenda), linha: idx + 2 };
+        if (!p.codigo) { conflitos.push({ ...p, tipo: 'erro', motivo: 'Linha sem código' }); return; }
+        const id = idProd(p.codigo, p.grade);
+        // Repetido no próprio arquivo (código + grade iguais): confere descrição e custo.
+        if (mapa[id]) {
+          const ant = mapa[id];
+          if (semAcento(ant.descricao) !== semAcento(p.descricao))
+            conflitos.push({ ...p, tipo: 'conflito', motivo: `Código + grade repetidos com descrição diferente (linha ${ant.linha}: "${ant.descricao}")` });
+          else if (ant.custoUnitario !== p.custoUnitario || ant.valorVenda !== p.valorVenda)
+            conflitos.push({ ...p, tipo: 'conflito', motivo: `Código + descrição + grade repetidos com custo/venda diferentes (linha ${ant.linha}: custo ${moeda(ant.custoUnitario)})` });
+          else ant.repeticoes = (ant.repeticoes || 1) + 1; // repetição idêntica: importa uma vez só
+          return;
+        }
+        const at = App.produtos[id];
+        // Já existe na base com descrição diferente: conflito, não sobrescreve calado.
+        if (at && semAcento(at.descricao) !== semAcento(p.descricao)) {
+          conflitos.push({ ...p, tipo: 'conflito', motivo: `Já existe na base como "${at.descricao}" (mesmo código + grade, descrição diferente)` });
+          return;
+        }
+        p.at = at || null;
+        p.tipo = !at ? 'novo' : CAMPOS_PROD.some(c => String(at[c] ?? '') !== String(p[c] ?? '')) ? 'atualizado' : 'igual';
+        mapa[id] = p;
       });
-      return Object.values(mapa);
+      return [...Object.values(mapa), ...conflitos];
     }
     function prever() {
       const c = t => itens.filter(i => i.tipo === t).length;
       const precos = itens.filter(i => i.at && (i.at.custoUnitario !== i.custoUnitario || i.at.valorVenda !== i.valorVenda)).length;
-      $('#i-prev', area()).innerHTML = `<h3>Prévia</h3><p><b>${c('novo')}</b> novo(s) · <b>${c('atualizado')}</b> a atualizar (<b>${precos}</b> com alteração de preço) · <b>${c('igual')}</b> sem mudança · <b>${c('erro')}</b> linha(s) sem código (ignoradas)</p>
-        ${tabela([{ t: 'Situação', v: i => `<span class="badge ${i.tipo === 'novo' ? 'b-ok' : i.tipo === 'atualizado' ? 'b-aviso' : 'b-cinza'}">${i.tipo}</span>` }, { t: 'Código', v: i => esc(i.codigo) }, { t: 'Descrição', v: i => esc(i.descricao) },
+      const conf = itens.filter(i => i.tipo === 'conflito');
+      $('#i-prev', area()).innerHTML = `<h3>Prévia</h3><p><b>${c('novo')}</b> novo(s) · <b>${c('atualizado')}</b> a atualizar (<b>${precos}</b> com alteração de preço) · <b>${c('igual')}</b> sem mudança · <b>${c('conflito')}</b> conflito(s) (NÃO importados) · <b>${c('erro')}</b> linha(s) sem código (ignoradas)</p>
+        ${conf.length ? `<div class="alerta">⚠ <b>${conf.length} conflito(s)</b> — corrija a planilha e importe de novo para incluí-los:<br>${conf.slice(0, 15).map(i => `Linha ${i.linha}: <b>${esc(i.codigo)}</b> ${esc(i.descricao)} (${esc(i.grade || 'sem grade')}) — ${esc(i.motivo)}`).join('<br>')}${conf.length > 15 ? `<br>… e mais ${conf.length - 15}.` : ''}</div>` : ''}
+        ${tabela([{ t: 'Situação', v: i => `<span class="badge ${i.tipo === 'novo' ? 'b-ok' : i.tipo === 'atualizado' ? 'b-aviso' : 'b-cinza'}">${i.tipo}</span>` }, { t: 'Código', v: i => esc(i.codigo) }, { t: 'Descrição', v: i => esc(i.descricao) }, { t: 'Grade', v: i => esc(i.grade) },
         { t: 'Custo', v: i => (i.at && i.at.custoUnitario !== i.custoUnitario ? `${moeda(i.at.custoUnitario)} → ` : '') + moeda(i.custoUnitario) }, { t: 'Venda', v: i => (i.at && i.at.valorVenda !== i.valorVenda ? `${moeda(i.at.valorVenda)} → ` : '') + moeda(i.valorVenda) }], itens.slice(0, 10), 'Nenhuma linha válida.')}
         <p class="mudo">Mostrando as 10 primeiras linhas.</p><button class="btn" id="i-ok" ${c('novo') + c('atualizado') ? '' : 'disabled'}>Confirmar importação</button>`;
       $('#i-ok', area()).onclick = executar;
@@ -133,7 +152,7 @@ TELAS.admin = function (el) {
     async function executar() {
       const alvo = itens.filter(i => i.tipo === 'novo' || i.tipo === 'atualizado'), ops = []; let precos = 0;
       alvo.forEach(p => {
-        ops.push({ col: 'produtos', id: idProd(p.codigo), dados: { codigo: p.codigo, fornecedor: p.fornecedor, descricao: p.descricao, grade: p.grade, mapa: p.mapa, custoUnitario: p.custoUnitario, valorVenda: p.valorVenda, atualizadoEm: agora(), atualizadoPor: App.perfil.nomeUsuario } });
+        ops.push({ col: 'produtos', id: idProd(p.codigo, p.grade), dados: { codigo: p.codigo, fornecedor: p.fornecedor, descricao: p.descricao, grade: p.grade, mapa: p.mapa, custoUnitario: p.custoUnitario, valorVenda: p.valorVenda, atualizadoEm: agora(), atualizadoPor: App.perfil.nomeUsuario } });
         if (p.at) ['custoUnitario', 'valorVenda'].forEach(c => { if (p.at[c] !== p[c]) { precos++; ops.push({ col: 'rastreabilidadePrecos', dados: docPreco(p, c, p.at[c], p[c], 'importacao') }); } });
       });
       const n = itens.filter(i => i.tipo === 'novo').length, a = itens.filter(i => i.tipo === 'atualizado').length;
@@ -168,7 +187,7 @@ TELAS.admin = function (el) {
       if (m === 'uma') l = l.filter(d => d.id === $('#rc-div', area()).value);
       else if (m === 'produto') l = l.filter(d => d.status === 'pendente' && semAcento(d.codigoProduto) === semAcento($('#rc-cod', area()).value));
       else l = l.filter(d => noPeriodo(d.criadoEm, $('#rc-de', area()).value, $('#rc-ate', area()).value));
-      const alvos = l.map(d => ({ d, p: App.produtos[idProd(d.codigoProduto)] })).filter(x => x.p && (x.p.custoUnitario !== x.d.custoCongelado || x.p.valorVenda !== x.d.valorVendaCongelado));
+      const alvos = l.map(d => ({ d, p: App.produtos[idProd(d.codigoProduto, d.grade)] })).filter(x => x.p && (x.p.custoUnitario !== x.d.custoCongelado || x.p.valorVenda !== x.d.valorVendaCongelado));
       const delta = alvos.reduce((s, x) => s + (x.p.custoUnitario - x.d.custoCongelado) * x.d.quantidade, 0);
       $('#rc-res', area()).innerHTML = `<h3>Prévia</h3>${tabela([
         { t: 'Divergência', v: x => `<b>${esc(x.d.codigoProduto)}</b> ${esc(x.d.descricao)}<br><small class="mudo">${esc(x.d.unidadeNome)} · ${esc(x.d.status)} · qtd ${x.d.quantidade}</small>` },

@@ -38,7 +38,7 @@ function gerarDadosDemo() {
     ['10012', 'Madesa', 'Mesa Escritório Madesa', 'CARVALHO', 'MEDIO', 350, 599]
   ];
   const produtos = {};
-  P.forEach(p => produtos[p[0]] = { codigo: p[0], fornecedor: p[1], descricao: p[2], grade: p[3], mapa: p[4], custoUnitario: p[5], valorVenda: p[6], atualizadoEm: h(30), atualizadoPor: 'FRANK' });
+  P.forEach(p => produtos[p[0] + '__' + String(p[3]).toUpperCase()] = { codigo: p[0], fornecedor: p[1], descricao: p[2], grade: p[3], mapa: p[4], custoUnitario: p[5], valorVenda: p[6], atualizadoEm: h(30), atualizadoPor: 'FRANK' });
 
   // [unidade, índice produto, situação, qtd, observação, status, dias atrás, dias p/ resolver]
   const D = [

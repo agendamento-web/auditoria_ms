@@ -26,7 +26,8 @@ const dataCurta = iso => iso ? new Date(iso).toLocaleDateString('pt-BR') : '—'
 const diaLocal = iso => new Date(iso).toLocaleDateString('sv-SE'); // AAAA-MM-DD no fuso local
 const diasEntre = (a, b) => Math.max(0, Math.floor((new Date(b) - new Date(a)) / 864e5));
 const semAcento = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-const idProd = codigo => String(codigo).trim().replace(/\//g, '-');
+// Identidade do produto = código + grade (cor): o mesmo código em cores diferentes são produtos diferentes.
+const idProd = (codigo, grade = '') => (String(codigo).trim() + '__' + String(grade ?? '').trim().toUpperCase()).replace(/\//g, '-');
 const noPeriodo = (iso, de, ate) => { if (!iso) return false; const d = diaLocal(iso); return (!de || d >= de) && (!ate || d <= ate); };
 const ehAdmin = () => App.perfil?.nivel === 'admin';
 const podeLancar = () => ['admin', 'lider'].includes(App.perfil?.nivel);

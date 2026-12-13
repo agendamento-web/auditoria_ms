@@ -24,10 +24,10 @@ async function atualizarBasePreco(prod, custo, venda, origem) {
   if (custo !== prod.custoUnitario) { campos.custoUnitario = custo; ops.push({ col: 'rastreabilidadePrecos', dados: docPreco(prod, 'custoUnitario', prod.custoUnitario, custo, origem) }); }
   if (venda !== prod.valorVenda) { campos.valorVenda = venda; ops.push({ col: 'rastreabilidadePrecos', dados: docPreco(prod, 'valorVenda', prod.valorVenda, venda, origem) }); }
   if (!ops.length) return;
-  ops.push({ col: 'produtos', id: idProd(prod.codigo), dados: { ...campos, atualizadoEm: agora(), atualizadoPor: App.perfil.nomeUsuario } });
+  ops.push({ col: 'produtos', id: idProd(prod.codigo, prod.grade), dados: { ...campos, atualizadoEm: agora(), atualizadoPor: App.perfil.nomeUsuario } });
   await DB.lote(ops);
-  await registrarHistorico({ acao: 'Alterou preço na base', entidade: 'produto', entidadeId: idProd(prod.codigo), detalhes: `${prod.codigo} - ${prod.descricao} (${origem})`, antes: { custoUnitario: prod.custoUnitario, valorVenda: prod.valorVenda }, depois: { custoUnitario: custo, valorVenda: venda } });
-  Object.assign(App.produtos[idProd(prod.codigo)], campos);
+  await registrarHistorico({ acao: 'Alterou preço na base', entidade: 'produto', entidadeId: idProd(prod.codigo, prod.grade), detalhes: `${prod.codigo} - ${prod.descricao} ${prod.grade || ''} (${origem})`, antes: { custoUnitario: prod.custoUnitario, valorVenda: prod.valorVenda }, depois: { custoUnitario: custo, valorVenda: venda } });
+  if (App.produtos[idProd(prod.codigo, prod.grade)]) Object.assign(App.produtos[idProd(prod.codigo, prod.grade)], campos);
 }
 
 /* ---------- ações sobre uma divergência ---------- */
@@ -103,12 +103,17 @@ TELAS.nova = function (el) {
     const bruto = q('#f-cod').value, t = semAcento(bruto);
     if (sel && semAcento(sel.codigo) !== t) { sel = null; q('#f-info').innerHTML = ''; }
     if (!t) { q('#f-sug').innerHTML = ''; return; }
-    const exato = App.produtos[idProd(bruto)]; if (exato) { escolher(exato); return; }
-    if (t.length < 2) { q('#f-sug').innerHTML = ''; return; }
-    const res = Object.values(App.produtos).filter(p => semAcento(p.codigo).startsWith(t) || semAcento(p.descricao).includes(t)).slice(0, 8);
-    q('#f-sug').innerHTML = res.map(p => `<button type="button" class="sug" data-c="${esc(p.codigo)}"><b>${esc(p.codigo)}</b> — ${esc(p.descricao)} <small class="mudo">${esc(p.grade)}</small></button>`).join('') || '<div class="sug vazio">Nenhum produto encontrado na base</div>';
+    // Mesmo código em várias grades (cores): mostra as opções para a pessoa escolher a cor certa.
+    const variantes = Object.values(App.produtos).filter(p => semAcento(p.codigo) === t);
+    if (variantes.length === 1) { escolher(variantes[0]); return; }
+    if (t.length < 2 && !variantes.length) { q('#f-sug').innerHTML = ''; return; }
+    const res = variantes.length ? variantes
+      : Object.values(App.produtos).filter(p => semAcento(p.codigo).startsWith(t) || semAcento(p.descricao).includes(t)).slice(0, 12);
+    q('#f-sug').innerHTML = (variantes.length > 1 ? '<div class="sug vazio">Este código tem mais de uma grade (cor). Escolha a certa:</div>' : '')
+      + res.map(p => `<button type="button" class="sug" data-id="${esc(idProd(p.codigo, p.grade))}"><b>${esc(p.codigo)}</b> — ${esc(p.descricao)} <small class="mudo">${esc(p.grade)} · ${moeda(p.custoUnitario)}</small></button>`).join('')
+      || '<div class="sug vazio">Nenhum produto encontrado na base</div>';
   });
-  q('#f-sug').addEventListener('click', ev => { const b = ev.target.closest('[data-c]'); if (b) escolher(App.produtos[idProd(b.dataset.c)]); });
+  q('#f-sug').addEventListener('click', ev => { const b = ev.target.closest('[data-id]'); if (b && App.produtos[b.dataset.id]) escolher(App.produtos[b.dataset.id]); });
   q('#f-custo').addEventListener('input', aviso); q('#f-venda').addEventListener('input', aviso);
   el.querySelectorAll('.seg button').forEach(b => b.onclick = () => { sit = b.dataset.s; pintarSit(); });
   q('#f-limpar').onclick = limpar;
@@ -123,7 +128,7 @@ TELAS.nova = function (el) {
     try {
       if (custo !== inicial.custo || venda !== inicial.venda) {
         if (!(await perguntar(`Alterar custo para ${moeda(custo)} e venda para ${moeda(venda)}? Isso atualiza a base de TODAS as unidades.`, 'Atualizar base'))) return;
-        const base = App.produtos[idProd(sel.codigo)] || sel;
+        const base = App.produtos[idProd(sel.codigo, sel.grade)] || sel;
         await atualizarBasePreco(base, custo, venda, 'lancamento');
       }
       const dados = {
@@ -148,7 +153,7 @@ TELAS.nova = function (el) {
     limpar(); editando = d;
     if (!unis.some(u => u.id === d.unidadeId)) q('#f-un').insertAdjacentHTML('beforeend', `<option value="${esc(d.unidadeId)}">${esc(d.unidadeNome)}</option>`);
     q('#f-un').value = d.unidadeId;
-    escolher(App.produtos[idProd(d.codigoProduto)] || { codigo: d.codigoProduto, descricao: d.descricao, fornecedor: d.fornecedor, grade: d.grade, mapa: d.mapa, custoUnitario: d.custoCongelado, valorVenda: d.valorVendaCongelado });
+    escolher(App.produtos[idProd(d.codigoProduto, d.grade)] || { codigo: d.codigoProduto, descricao: d.descricao, fornecedor: d.fornecedor, grade: d.grade, mapa: d.mapa, custoUnitario: d.custoCongelado, valorVenda: d.valorVendaCongelado });
     q('#f-custo').value = d.custoCongelado; q('#f-venda').value = d.valorVendaCongelado; inicial = { custo: d.custoCongelado, venda: d.valorVendaCongelado };
     sit = d.situacao; pintarSit(); q('#f-qtd').value = d.quantidade; q('#f-obs').value = d.observacao || '';
     q('#f-titulo').textContent = 'Editar rascunho'; q('#f-edit').hidden = false; q('#f-edit').textContent = 'Editando: ' + resumoDiv(d); q('#f-limpar').hidden = false; aviso();
