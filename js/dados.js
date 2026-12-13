@@ -95,9 +95,9 @@ const DB = (() => {
   // Cria o perfil e reserva o nome juntos. Se o nome já existir, a regra do Firestore recusa.
   async function cadastrarPerfil(uid, perfil) {
     if (!(await nomeLivre(perfil.nomeUsuario))) throw new Error('Este nome de usuário já está em uso.');
-    if (MODO_DEMO) { estado.nomesUsuario[perfil.nomeUsuario] = { uid }; estado.usuarios[uid] = limpo(perfil); salvarDemo(); return; }
+    if (MODO_DEMO) { estado.nomesUsuario[perfil.nomeUsuario] = { uid, email: perfil.email }; estado.usuarios[uid] = limpo(perfil); salvarDemo(); return; }
     const b = fs.batch();
-    b.set(fs.collection('nomesUsuario').doc(perfil.nomeUsuario), { uid });
+    b.set(fs.collection('nomesUsuario').doc(perfil.nomeUsuario), { uid, email: perfil.email });
     b.set(fs.collection('usuarios').doc(uid), limpo(perfil));
     await b.commit();
   }
@@ -108,13 +108,32 @@ const DB = (() => {
     if (MODO_DEMO) { const uid = sessionStorage.getItem('demo_uid'); cb(uid && estado.contas[uid] ? { uid, email: estado.contas[uid] } : null); return; }
     auth.onAuthStateChanged(u => cb(u ? { uid: u.uid, email: u.email } : null));
   }
-  async function entrar(email, senha) {
+  // Aceita e-mail OU nome de usuário. Se for usuário, descobre o e-mail dele antes de entrar.
+  async function entrar(emailOuUsuario, senha) {
+    let email = emailOuUsuario.trim();
+    if (!email.includes('@')) {
+      const nome = email.toUpperCase();
+      if (MODO_DEMO) {
+        const perfil = Object.values(estado.usuarios || {}).find(u => u.nomeUsuario === nome);
+        if (!perfil) throw { code: 'auth/user-not-found' };
+        email = perfil.email;
+      } else {
+        const reserva = await obter('nomesUsuario', nome);
+        if (!reserva || !reserva.email) throw { code: 'auth/user-not-found' };
+        email = reserva.email;
+      }
+    }
     if (MODO_DEMO) {
-      const uid = Object.keys(estado.contas).find(k => estado.contas[k].toLowerCase() === email.trim().toLowerCase());
+      const uid = Object.keys(estado.contas).find(k => estado.contas[k].toLowerCase() === email.toLowerCase());
       if (!uid) throw { code: 'auth/user-not-found' };
       sessionStorage.setItem('demo_uid', uid); cbAuth({ uid, email: estado.contas[uid] }); return;
     }
     await auth.signInWithEmailAndPassword(email, senha);
+  }
+  // "Esqueci minha senha": o Firebase manda um e-mail com link para a pessoa criar outra senha.
+  async function recuperarSenha(email) {
+    if (MODO_DEMO) throw new Error('No modo demonstração não há envio de e-mail.');
+    await auth.sendPasswordResetEmail(email.trim());
   }
   // Troca a senha provisória (criada pelo administrador) pela definitiva, no primeiro acesso.
   async function trocarSenha(novaSenha) {
@@ -126,5 +145,5 @@ const DB = (() => {
     await auth.signOut();
   }
 
-  return { iniciar, observar, listar, obter, salvar, criar, lote, nomeLivre, cadastrarPerfil, aoMudarAuth, entrar, trocarSenha, sair, reiniciarDemo };
+  return { iniciar, observar, listar, obter, salvar, criar, lote, nomeLivre, cadastrarPerfil, aoMudarAuth, entrar, recuperarSenha, trocarSenha, sair, reiniciarDemo };
 })();

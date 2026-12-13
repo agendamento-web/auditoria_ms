@@ -48,14 +48,16 @@ function telaLogin() {
     <button class="btn sec" data-demo="leitor@demo.com">Leitor</button>
     <button class="btn sec" data-demo="novo@demo.com">Aguardando liberação</button>
     <button class="link" id="a-reset">Restaurar dados de exemplo</button></div>` : '';
-  const a = mostrarAuth(`<form id="f-login"><label>E-mail</label><input type="email" id="a-email" autocomplete="username" required>
+  const a = mostrarAuth(`<form id="f-login"><label>E-mail ou nome de usuário</label><input type="text" id="a-email" autocomplete="username" required>
     <label>Senha</label><input type="password" id="a-senha" autocomplete="current-password" ${MODO_DEMO ? '' : 'required'}>
     <p class="erro" id="a-erro"></p><button class="btn" type="submit">Entrar</button></form>
+    <button class="link" id="a-esqueci">Esqueci minha senha</button>
     <p class="mudo">O acesso é criado pelo administrador. No primeiro login, use o e-mail e a senha provisória que ele te passou.</p>${demo}`);
   $('#f-login', a).onsubmit = async ev => {
     ev.preventDefault();
     try { await DB.entrar($('#a-email').value.trim(), $('#a-senha').value); } catch (e) { $('#a-erro').textContent = traduzirErro(e); }
   };
+  $('#a-esqueci', a).onclick = telaEsqueciSenha;
   a.querySelectorAll('[data-demo]').forEach(b => b.onclick = () => DB.entrar(b.dataset.demo, ''));
   if (MODO_DEMO) $('#a-reset', a).onclick = () => DB.reiniciarDemo();
 }
@@ -113,4 +115,27 @@ function telaEspera() {
     <button class="btn" id="e-ver">Verificar novamente</button><button class="btn sec" id="e-sair">Sair</button>`);
   $('#e-ver', a).onclick = () => aoMudarAuth(App.usuario);
   $('#e-sair', a).onclick = sair;
+}
+
+// "Esqueci minha senha": informa o e-mail e recebe um link para criar outra senha.
+function telaEsqueciSenha() {
+  const a = mostrarAuth(`<h2>Esqueci minha senha</h2>
+    <p class="mudo">Informe o e-mail do seu acesso. Você vai receber um e-mail com um link para criar uma nova senha.</p>
+    <form id="f-rec"><label>E-mail</label><input type="email" id="r-email" autocomplete="email" required>
+    <p class="erro" id="r-erro"></p><p class="ok" id="r-ok"></p>
+    <button class="btn" type="submit">Enviar e-mail de recuperação</button></form>
+    <button class="link" id="r-voltar">Voltar ao login</button>`);
+  $('#r-voltar', a).onclick = telaLogin;
+  $('#f-rec', a).onsubmit = async ev => {
+    ev.preventDefault();
+    $('#r-erro').textContent = ''; $('#r-ok').textContent = '';
+    try {
+      await DB.recuperarSenha($('#r-email').value);
+      $('#r-ok').textContent = '✔ E-mail enviado! Abra sua caixa de entrada (e o spam) e clique no link para criar a nova senha.';
+    } catch (e) {
+      // Não revela se o e-mail existe ou não, por segurança.
+      if (e?.code === 'auth/user-not-found') $('#r-ok').textContent = '✔ Se esse e-mail tiver acesso, o link de recuperação foi enviado. Confira a caixa de entrada e o spam.';
+      else $('#r-erro').textContent = traduzirErro(e);
+    }
+  };
 }
