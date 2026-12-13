@@ -13,13 +13,13 @@ const COLUNAS_IMPORT = {
 
 TELAS.admin = function (el) {
   let aba = 'usuarios', usuarios = [], pararUsuarios = null;
-  const abas = [['usuarios', 'Usuários'], ['unidades', 'Unidades'], ['base', 'Base de produtos'], ['recalculo', 'Recalcular valores'], ['config', 'Parâmetros']];
+  const abas = [['usuarios', 'Usuários'], ['unidades', 'Unidades'], ['base', 'Base de produtos'], ['importar-div', 'Importar divergências'], ['recalculo', 'Recalcular valores'], ['config', 'Parâmetros']];
   el.innerHTML = `<div class="abas" id="abas">${abas.map(a => `<button data-a="${a[0]}">${a[1]}</button>`).join('')}</div><div id="aba"></div>`;
   $('#abas', el).onclick = ev => { const b = ev.target.closest('[data-a]'); if (b) { aba = b.dataset.a; mostrar(); } };
   pararUsuarios = DB.observar('usuarios', l => { usuarios = l; if (aba === 'usuarios') abaUsuarios(); });
   function mostrar() {
     el.querySelectorAll('#abas button').forEach(b => b.classList.toggle('ativo', b.dataset.a === aba));
-    ({ usuarios: abaUsuarios, unidades: abaUnidades, base: abaBase, recalculo: abaRecalculo, config: abaConfig })[aba]();
+    ({ usuarios: abaUsuarios, unidades: abaUnidades, base: abaBase, 'importar-div': abaImportarDiv, recalculo: abaRecalculo, config: abaConfig })[aba]();
   }
   const area = () => $('#aba', el);
 
@@ -163,6 +163,77 @@ TELAS.admin = function (el) {
         await recarregarProdutos(); itens = [];
         $('#i-prev', area()).innerHTML = `<div class="alerta">✔ Importação concluída: <b>${n}</b> importado(s) como novos, <b>${a}</b> atualizado(s), <b>${precos}</b> alteração(ões) de preço registradas na rastreabilidade.</div>`;
       } catch (e) { toast(traduzirErro(e), 'erro'); $('#i-ok', area()).disabled = false; }
+    }
+  }
+
+  /* ----- Importar divergências (migração de planilha, com prévia) ----- */
+  function abaImportarDiv() {
+    let itens = [];
+    const unis = App.unidades.filter(u => u.ativa !== false);
+    area().innerHTML = `<div class="cartao"><h2>Importar divergências (migração)</h2>
+      <p class="mudo">Traz pendências e resolvidas de uma planilha preparada (colunas: status, codigo, descricao, grade, mapa, fornecedor, situacao, quantidade, custo, valor de venda, observacao, data, solucao). Resolvidas sem data entram com a data da migração, marcadas como migradas. Confira a prévia antes de confirmar — nada é apagado depois.</p>
+      <label>Unidade de origem</label><select id="d-un">${unis.map(u => `<option value="${esc(u.id)}">${esc(u.nome)}</option>`).join('')}</select>
+      <label>Arquivo</label><input type="file" id="d-arq" accept=".xlsx,.xls,.csv"><div id="d-prev"></div></div>`;
+    $('#d-arq', area()).onchange = async ev => {
+      const arq = ev.target.files[0]; if (!arq) return;
+      try {
+        if (typeof XLSX === 'undefined') await new Promise((ok, no) => { const s2 = document.createElement('script'); s2.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'; s2.onload = ok; s2.onerror = () => no(new Error('Não foi possível carregar a biblioteca de planilhas (precisa de internet).')); document.head.append(s2); });
+        const wb = XLSX.read(await arq.arrayBuffer(), { type: 'array' });
+        const linhas = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+        itens = linhas.map((r, idx) => {
+          const n = {}; Object.keys(r).forEach(k => n[semAcento(k)] = r[k]);
+          const g = (...ks) => { const k = ks.find(x => x in n); return k !== undefined ? n[k] : ''; };
+          return {
+            linha: idx + 2, status: String(g('status')).trim().toLowerCase(), codigo: String(g('codigo')).trim(),
+            descricao: String(g('descricao')).trim(), grade: String(g('grade')).trim(), mapa: String(g('mapa', 'grandeza')).trim(),
+            fornecedor: String(g('fornecedor')).trim(), situacao: String(g('situacao', 'divergencia')).trim().toUpperCase(),
+            quantidade: parseNum(g('quantidade')) || 1, custo: parseNum(g('custo', 'custo unitario')), venda: parseNum(g('valor de venda', 'venda')),
+            observacao: String(g('observacao', 'ocorrencia', 'erro')).trim(), data: String(g('data')).trim(), solucao: String(g('solucao')).trim()
+          };
+        }).filter(i => i.codigo && ['pendente', 'resolvido'].includes(i.status) && ['FALTA', 'SOBRA'].includes(i.situacao));
+        prever();
+      } catch (e) { toast(e.message || 'Arquivo inválido.', 'erro'); }
+    };
+    function prever() {
+      const pend = itens.filter(i => i.status === 'pendente'), res = itens.filter(i => i.status === 'resolvido');
+      const soma = (arr, sit) => arr.filter(i => i.situacao === sit).reduce((s2, i) => s2 + i.quantidade * i.custo, 0);
+      const un = unis.find(u => u.id === $('#d-un', area()).value);
+      const jaTem = App.divergencias.filter(d => d.unidadeId === un.id && ['pendente', 'resolvido'].includes(d.status)).length;
+      $('#d-prev', area()).innerHTML = `<h3>Prévia da migração para ${esc(un.nome)}</h3>
+        <p><b>${pend.length}</b> pendência(s) — FALTA ${moeda(soma(pend, 'FALTA'))} · SOBRA ${moeda(soma(pend, 'SOBRA'))}<br>
+        <b>${res.length}</b> resolvida(s) — FALTA ${moeda(soma(res, 'FALTA'))} · SOBRA ${moeda(soma(res, 'SOBRA'))}</p>
+        ${jaTem ? `<div class="alerta">⚠ Esta unidade já tem <b>${jaTem}</b> divergência(s) no sistema. Importar de novo <b>duplica</b> os registros. Só confirme se tiver certeza.</div>` : ''}
+        ${tabela([{ t: 'Status', v: i => esc(i.status) }, { t: 'Código', v: i => esc(i.codigo) }, { t: 'Descrição', v: i => esc(i.descricao) }, { t: 'Grade', v: i => esc(i.grade) },
+          { t: 'Situação', v: i => badgeSit(i.situacao) }, { t: 'Qtd', v: i => numero(i.quantidade) }, { t: 'Custo', v: i => moeda(i.custo) }, { t: 'Data', v: i => esc(i.data || '—') }], itens.slice(0, 10), 'Nenhuma linha válida.')}
+        <p class="mudo">Mostrando as 10 primeiras linhas.</p>
+        <button class="btn" id="d-ok" ${itens.length ? '' : 'disabled'}>Confirmar migração</button>`;
+      $('#d-ok', area()).onclick = executar;
+    }
+    async function executar() {
+      const un = unis.find(u => u.id === $('#d-un', area()).value);
+      const jaTem = App.divergencias.filter(d => d.unidadeId === un.id && ['pendente', 'resolvido'].includes(d.status)).length;
+      if (jaTem && !(await perguntar(`A unidade ${un.nome} já tem ${jaTem} divergência(s). Importar mesmo assim vai duplicar registros. Continuar?`, 'Importar mesmo assim'))) return;
+      if (!(await perguntar(`Importar ${itens.length} divergência(s) para ${un.nome}?`, 'Confirmar migração'))) return;
+      const agoraISO = agora(), nome = App.perfil.nomeUsuario;
+      const ops = itens.map(i => {
+        const dataISO = i.data ? new Date(i.data + 'T12:00:00').toISOString() : agoraISO;
+        return { col: 'divergencias', dados: {
+          unidadeId: un.id, unidadeNome: un.nome, codigoProduto: i.codigo, descricao: i.descricao, grade: i.grade, mapa: i.mapa, fornecedor: i.fornecedor,
+          situacao: i.situacao, quantidade: i.quantidade, observacao: i.observacao, custoCongelado: i.custo, valorVendaCongelado: i.venda,
+          status: i.status, criadoPor: 'MIGRACAO', criadoPorId: App.usuario.uid, criadoEm: dataISO,
+          confirmadoEm: dataISO, confirmadoPor: 'MIGRACAO', migrado: true,
+          resolvidoPor: i.status === 'resolvido' ? 'MIGRACAO' : null, resolvidoEm: i.status === 'resolvido' ? agoraISO : null,
+          observacaoResolucao: i.status === 'resolvido' ? (i.solucao || 'Migrado da planilha') : '', diasParaResolver: i.status === 'resolvido' ? 0 : null
+        } };
+      });
+      const pend = itens.filter(i => i.status === 'pendente').length, res = itens.length - pend;
+      $('#d-ok', area()).disabled = true;
+      try {
+        await DB.lote(ops);
+        await registrarHistorico({ acao: 'Migrou divergências da planilha', entidade: 'divergencias', detalhes: `${pend} pendência(s) e ${res} resolvida(s) para ${un.nome}`, unidadeId: un.id });
+        $('#d-prev', area()).innerHTML = `<div class="alerta">✔ Migração concluída: <b>${pend}</b> pendência(s) e <b>${res}</b> resolvida(s) importadas para ${esc(un.nome)}. Confira o Painel.</div>`;
+        itens = [];
+      } catch (e) { toast(traduzirErro(e), 'erro'); $('#d-ok', area()).disabled = false; }
     }
   }
 
