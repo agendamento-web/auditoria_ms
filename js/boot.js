@@ -8,6 +8,13 @@ document.addEventListener('DOMContentLoaded', async () => {
       localStorage.setItem('menu_recolhido', document.body.classList.contains('menu-recolhido') ? '1' : '0');
     }
   };
+  // Celular: tocar fora da barra lateral fecha ela; escolher uma tela também fecha.
+  document.addEventListener('click', ev => {
+    const menu = $('#menu');
+    if (window.innerWidth > 860 || !menu.classList.contains('aberto')) return;
+    if (!menu.contains(ev.target) && !$('#btn-menu').contains(ev.target)) menu.classList.remove('aberto');
+    else if (ev.target.closest('#menu-links a')) menu.classList.remove('aberto');
+  });
   $('#btn-sair').onclick = sair;
   // Botão "Instalar aplicativo": só aparece se ainda não estiver instalado.
   const instalado = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
