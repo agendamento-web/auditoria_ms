@@ -7,7 +7,7 @@
 TELAS.dashboard = function (el) {
   const unis = unidadesDoUsuario();
   let graficos = [], paraRastr = null;
-  el.innerHTML = `<div id="alerta-preco"></div><div class="cartao"><div class="filtros" id="flt"></div><p class="mudo">O período filtra só as resolvidas — pendência em aberto conta sempre.</p><div id="rel"></div></div><div class="kpis" id="kpis"></div>
+  el.innerHTML = `<div id="alerta-preco"></div><div class="cartao"><div class="filtros" id="flt"></div><p class="mudo">O período filtra só as resolvidas — pendência em aberto conta sempre. Clique num gráfico para ver a lista, do maior valor para o menor.</p><div id="rel"></div></div><div class="kpis" id="kpis"></div>
     <div class="grade-graficos">
       <div class="cartao"><h3>Pendentes × Resolvidas</h3><canvas id="g1"></canvas></div>
       <div class="cartao"><h3>Falta × Sobra (quantidade e valor)</h3><canvas id="g2"></canvas></div>
@@ -18,6 +18,9 @@ TELAS.dashboard = function (el) {
     { id: 'uns', rotulo: 'Unidades (marque uma ou mais; nenhuma = todas)', tipo: 'checks', opcoes: unis.map(u => [u.id, u.nome]) },
     { id: 'de', rotulo: 'Resolvidas de', tipo: 'date' }, { id: 'ate', rotulo: 'Resolvidas até', tipo: 'date' }
   ], () => desenhar());
+  // Período das resolvidas já preenchido com o dia de hoje (horário de Brasília).
+  const hojeBR = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+  ['de', 'ate'].forEach(id => { const i = $(`[data-f="${id}"]`, el); if (i) i.value = hojeBR; });
 
   Relatorios.botoes($('#rel', el), () => {
     const f = ler();
@@ -47,7 +50,26 @@ TELAS.dashboard = function (el) {
     };
   });
   const soma = (arr, sit) => { const a = arr.filter(d => d.situacao === sit); return { qtd: a.reduce((s, d) => s + (Number(d.quantidade) || 0), 0), valor: a.reduce((s, d) => s + valorDiv(d), 0) }; };
-  const topo = (arr, chave, n = 6) => { const m = {}; arr.forEach(d => m[d[chave]] = (m[d[chave]] || 0) + 1); return Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, n); };
+  const topo = (arr, chave, n = 6) => {
+    const m = {};
+    arr.forEach(d => { const k = d[chave] || '—'; m[k] = m[k] || { qtd: 0, valor: 0 }; m[k].qtd++; m[k].valor += valorDiv(d); });
+    return Object.entries(m).sort((a, b) => b[1].valor - a[1].valor).slice(0, n);
+  };
+  // Modal com a lista do que foi clicado no gráfico, do maior valor para o menor.
+  const listarModal = (titulo, lista) => {
+    const ord = [...lista].sort((a, b) => valorDiv(b) - valorDiv(a));
+    const total = ord.reduce((s2, d) => s2 + valorDiv(d), 0);
+modal({ titulo, corpo: `<p class="mudo">${ord.length} registro(s) · valor total <b>${moeda(total)}</b> · do maior para o menor</p>
+      <div style="max-height:55vh;overflow:auto">${tabela([
+        { t: 'Produto', v: d => `<b>${esc(d.codigoProduto)}</b> ${esc(d.descricao)}<br><small>${esc(d.grade || '')} · ${esc(d.fornecedor || '')}</small>` },
+        { t: 'Unidade', v: d => esc(d.unidadeNome) }, { t: 'Situação', v: d => badgeSit(d.situacao) },
+        { t: 'Status', v: d => esc(d.status) }, { t: 'Qtd', v: d => numero(d.quantidade) }, { t: 'Valor', v: d => `<b>${moeda(valorDiv(d))}</b>` }
+      ], ord, 'Nenhum registro.')}</div>`, acoes: [{ texto: 'Fechar', classe: 'sec' }] });
+  };
+  const aoClicar = fn => (ev, elementos, grafico2) => {
+    const pts = grafico2.getElementsAtEventForMode(ev, 'nearest', { intersect: true }, true);
+    if (pts.length) fn(pts[0].index);
+  };
   const grafico = (id, cfg) => {
     const c = $('#' + id, el);
     if (typeof Chart === 'undefined') { c.replaceWith(Object.assign(document.createElement('p'), { className: 'vazio', textContent: 'Gráfico indisponível (sem acesso à biblioteca Chart.js).' })); return; }
@@ -75,16 +97,20 @@ TELAS.dashboard = function (el) {
       <div class="kpi"><small>% de divergência</small><b>${fmtPct(pct)}</b>${!base ? '<small>defina a base em Administração → Parâmetros</small>' : `<small>base: ${moeda(base)}</small>`}</div>
       <div class="kpi bom"><small>Acuracidade</small><b>${fmtPct(pct === null ? null : 100 - pct)}</b></div>`;
 
-    grafico('g1', { type: 'doughnut', data: { labels: ['Pendentes', 'Resolvidas'], datasets: [{ data: [pend.length, res.length], backgroundColor: ['#e8a317', '#1f9d55'] }] } });
+    grafico('g1', { type: 'doughnut', data: { labels: [`Pendentes (${moeda(pend.reduce((s2, d) => s2 + valorDiv(d), 0))})`, `Resolvidas (${moeda(res.reduce((s2, d) => s2 + valorDiv(d), 0))})`], datasets: [{ data: [pend.length, res.length], backgroundColor: ['#e8a317', '#1f9d55'] }] },
+      options: { onClick: aoClicar(i => listarModal(i === 0 ? 'Pendências em aberto' : 'Resolvidas no período', i === 0 ? pend : res)) } });
     const fa = soma(todas, 'FALTA'), so = soma(todas, 'SOBRA');
     grafico('g2', {
       type: 'bar', data: { labels: ['FALTA', 'SOBRA'], datasets: [{ label: 'Valor (R$)', data: [fa.valor, so.valor], backgroundColor: '#1e78d6', yAxisID: 'y' }, { label: 'Quantidade', data: [fa.qtd, so.qtd], backgroundColor: '#9cc7f2', yAxisID: 'y1' }] },
-      options: { scales: { y: { position: 'left' }, y1: { position: 'right', grid: { drawOnChartArea: false } } } }
+      options: { scales: { y: { position: 'left' }, y1: { position: 'right', grid: { drawOnChartArea: false } } },
+        onClick: aoClicar(i => listarModal(i === 0 ? 'Divergências em FALTA' : 'Divergências em SOBRA', todas.filter(d => d.situacao === (i === 0 ? 'FALTA' : 'SOBRA')))) }
     });
     const forn = topo(todas, 'fornecedor');
-    grafico('g3', { type: 'bar', data: { labels: forn.map(x => x[0]), datasets: [{ label: 'Divergências', data: forn.map(x => x[1]), backgroundColor: '#1e78d6' }] }, options: { indexAxis: 'y', plugins: { legend: { display: false } } } });
+    grafico('g3', { type: 'bar', data: { labels: forn.map(x => `${x[0]} — ${moeda(x[1].valor)}`), datasets: [{ label: 'Divergências', data: forn.map(x => x[1].qtd), backgroundColor: '#1e78d6' }] },
+      options: { indexAxis: 'y', plugins: { legend: { display: false } }, onClick: aoClicar(i => listarModal('Fornecedor: ' + forn[i][0], todas.filter(d => (d.fornecedor || '—') === forn[i][0]))) } });
     const un = topo(todas, 'unidadeNome');
-    grafico('g4', { type: 'bar', data: { labels: un.map(x => x[0]), datasets: [{ label: 'Divergências', data: un.map(x => x[1]), backgroundColor: '#145aa3' }] }, options: { indexAxis: 'y', plugins: { legend: { display: false } } } });
+    grafico('g4', { type: 'bar', data: { labels: un.map(x => `${x[0]} — ${moeda(x[1].valor)}`), datasets: [{ label: 'Divergências', data: un.map(x => x[1].qtd), backgroundColor: '#145aa3' }] },
+      options: { indexAxis: 'y', plugins: { legend: { display: false } }, onClick: aoClicar(i => listarModal('Unidade: ' + un[i][0], todas.filter(d => (d.unidadeNome || '—') === un[i][0]))) } });
 
     $('#antigas', el).innerHTML = tabela([
       { t: 'Dias', v: d => `<span class="dias velho">${diasDiv(d)}</span>` }, { t: 'Unidade', v: d => esc(d.unidadeNome) },
