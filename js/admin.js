@@ -216,7 +216,16 @@ TELAS.admin = function (el) {
       if (!(await perguntar(`Importar ${itens.length} divergência(s) para ${un.nome}?`, 'Confirmar migração'))) return;
       const agoraISO = agora(), nome = App.perfil.nomeUsuario;
       const ops = itens.map(i => {
-        const dataISO = i.data ? new Date(i.data + 'T12:00:00').toISOString() : agoraISO;
+        const dataISO = (() => {
+          if (!i.data) return agoraISO;
+          const txt = String(i.data).trim();
+          let d = null;
+          if (/^\d{4}-\d{2}-\d{2}/.test(txt)) d = new Date(txt.slice(0, 10) + 'T12:00:00');
+          else if (/^\d{2}\/\d{2}\/\d{4}/.test(txt)) { const [dd, mm, aa] = txt.slice(0, 10).split('/'); d = new Date(`${aa}-${mm}-${dd}T12:00:00`); }
+          else if (!isNaN(Number(txt)) && Number(txt) > 20000) d = new Date(Math.round((Number(txt) - 25569) * 864e5)); // serial do Excel
+          else d = new Date(txt);
+          return d && !isNaN(d) ? d.toISOString() : agoraISO;
+        })();
         return { col: 'divergencias', dados: {
           unidadeId: un.id, unidadeNome: un.nome, codigoProduto: i.codigo, descricao: i.descricao, grade: i.grade, mapa: i.mapa, fornecedor: i.fornecedor,
           situacao: i.situacao, quantidade: i.quantidade, observacao: i.observacao, custoCongelado: i.custo, valorVendaCongelado: i.venda,
