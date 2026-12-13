@@ -148,3 +148,9 @@ body:has(#aviso-demo:not([hidden])) #menu{top:20px;height:calc(100vh - 20px)}
 
 .checks{display:flex;flex-direction:column;gap:.3rem;max-height:160px;overflow:auto;background:#fff;border:2px solid var(--borda);border-radius:var(--r);padding:.5rem .7rem}
 .checks .check{display:flex;align-items:center;gap:.45rem;font-weight:500;cursor:pointer}
+
+.dropdown{position:relative}
+.dropdown summary{list-style:none;cursor:pointer;background:#fff;border:2px solid var(--borda);border-radius:var(--r);padding:.55rem .7rem;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dropdown summary::-webkit-details-marker{display:none}
+.dropdown summary::after{content:' ▾';color:var(--mudo)}
+.dropdown .checks{position:absolute;z-index:50;left:0;right:0;top:calc(100% + 4px);box-shadow:0 8px 24px rgba(20,50,79,.18)}

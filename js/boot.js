@@ -9,6 +9,19 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   };
   $('#btn-sair').onclick = sair;
+  // Botão "Instalar aplicativo": só aparece se ainda não estiver instalado.
+  const instalado = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  let promptInstalar = null;
+  const btnInstalar = $('#btn-instalar');
+  if (!instalado) {
+    window.addEventListener('beforeinstallprompt', ev => { ev.preventDefault(); promptInstalar = ev; btnInstalar.hidden = false; });
+    if (/iphone|ipad|ipod/i.test(navigator.userAgent)) btnInstalar.hidden = false; // iOS não tem prompt automático
+  }
+  window.addEventListener('appinstalled', () => { btnInstalar.hidden = true; promptInstalar = null; });
+  btnInstalar.onclick = async () => {
+    if (promptInstalar) { promptInstalar.prompt(); const r = await promptInstalar.userChoice; if (r.outcome === 'accepted') btnInstalar.hidden = true; promptInstalar = null; }
+    else modal({ titulo: 'Instalar aplicativo', corpo: '<p>No iPhone/iPad: toque no botão <b>Compartilhar</b> do Safari e depois em <b>"Adicionar à Tela de Início"</b>.</p><p>No Android/Chrome: abra o menu <b>⋮</b> do navegador e toque em <b>"Instalar aplicativo"</b> ou <b>"Adicionar à tela inicial"</b>.</p>', acoes: [{ texto: 'Entendi' }] });
+  };
   try {
     await DB.iniciar();
     if (MODO_DEMO) $('#aviso-demo').hidden = false;
