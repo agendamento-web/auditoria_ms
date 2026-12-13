@@ -116,18 +116,15 @@ const DB = (() => {
     }
     await auth.signInWithEmailAndPassword(email, senha);
   }
-  async function cadastrar(email, senha) {
-    if (MODO_DEMO) {
-      if (Object.values(estado.contas).some(e => e.toLowerCase() === email.toLowerCase())) throw { code: 'auth/email-already-in-use' };
-      const uid = 'u_' + novoId(); estado.contas[uid] = email; salvarDemo();
-      sessionStorage.setItem('demo_uid', uid); cbAuth({ uid, email }); return;
-    }
-    await auth.createUserWithEmailAndPassword(email, senha);
+  // Troca a senha provisória (criada pelo administrador) pela definitiva, no primeiro acesso.
+  async function trocarSenha(novaSenha) {
+    if (MODO_DEMO) return;
+    await auth.currentUser.updatePassword(novaSenha);
   }
   async function sair() {
     if (MODO_DEMO) { sessionStorage.removeItem('demo_uid'); cbAuth(null); return; }
     await auth.signOut();
   }
 
-  return { iniciar, observar, listar, obter, salvar, criar, lote, nomeLivre, cadastrarPerfil, aoMudarAuth, entrar, cadastrar, sair, reiniciarDemo };
+  return { iniciar, observar, listar, obter, salvar, criar, lote, nomeLivre, cadastrarPerfil, aoMudarAuth, entrar, trocarSenha, sair, reiniciarDemo };
 })();

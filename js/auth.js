@@ -1,7 +1,9 @@
 /* ============================================================
-   LOGIN, CRIAÇÃO DE CONTA, PRIMEIRO ACESSO E TELA DE ESPERA
-   Fluxo: criar conta (e-mail/senha) → primeiro acesso (nome, usuário, unidade)
+   LOGIN, PRIMEIRO ACESSO E TELA DE ESPERA
+   Fluxo: o administrador cria o acesso (e-mail + senha provisória) no Firebase
+          → primeiro login cai no primeiro acesso (nome, usuário, unidade, nova senha)
           → "aguardando liberação" → administrador libera → entra.
+   Ninguém cria conta sozinho: não existe tela de cadastro.
    ============================================================ */
 function traduzirErro(e) {
   const m = {
@@ -49,32 +51,16 @@ function telaLogin() {
   const a = mostrarAuth(`<form id="f-login"><label>E-mail</label><input type="email" id="a-email" autocomplete="username" required>
     <label>Senha</label><input type="password" id="a-senha" autocomplete="current-password" ${MODO_DEMO ? '' : 'required'}>
     <p class="erro" id="a-erro"></p><button class="btn" type="submit">Entrar</button></form>
-    <button class="link" id="a-criar">Primeiro acesso? Criar conta</button>${demo}`);
+    <p class="mudo">O acesso é criado pelo administrador. No primeiro login, use o e-mail e a senha provisória que ele te passou.</p>${demo}`);
   $('#f-login', a).onsubmit = async ev => {
     ev.preventDefault();
     try { await DB.entrar($('#a-email').value.trim(), $('#a-senha').value); } catch (e) { $('#a-erro').textContent = traduzirErro(e); }
   };
-  $('#a-criar', a).onclick = telaCriarConta;
   a.querySelectorAll('[data-demo]').forEach(b => b.onclick = () => DB.entrar(b.dataset.demo, ''));
   if (MODO_DEMO) $('#a-reset', a).onclick = () => DB.reiniciarDemo();
 }
 
-// Passo 1: e-mail e senha
-function telaCriarConta() {
-  const a = mostrarAuth(`<h2>Criar conta</h2><form id="f-conta"><label>E-mail</label><input type="email" id="c-email" required>
-    <label>Senha (mínimo 6 caracteres)</label><input type="password" id="c-senha" minlength="6" autocomplete="new-password" required>
-    <label>Repita a senha</label><input type="password" id="c-senha2" autocomplete="new-password" required>
-    <p class="erro" id="c-erro"></p><button class="btn" type="submit">Continuar</button></form>
-    <button class="link" id="c-voltar">Voltar ao login</button>`);
-  $('#c-voltar', a).onclick = telaLogin;
-  $('#f-conta', a).onsubmit = async ev => {
-    ev.preventDefault();
-    if ($('#c-senha').value !== $('#c-senha2').value) { $('#c-erro').textContent = 'As senhas não conferem.'; return; }
-    try { await DB.cadastrar($('#c-email').value.trim(), $('#c-senha').value); } catch (e) { $('#c-erro').textContent = traduzirErro(e); }
-  };
-}
-
-// Passo 2: nome completo, nome de usuário (máx. 10, MAIÚSCULO, único) e unidade
+// Primeiro acesso: nome completo, nome de usuário (máx. 10, MAIÚSCULO, único) e unidade
 async function telaPrimeiroAcesso() {
   let unis = [];
   try { unis = (await DB.listar('unidades')).filter(u => u.ativa !== false).sort((a, b) => a.nome.localeCompare(b.nome)); } catch (e) { }
@@ -85,6 +71,8 @@ async function telaPrimeiroAcesso() {
     <p id="p-user-msg" class="mudo">Digite um nome de usuário.</p>
     <label>Unidade onde você trabalha</label><select id="p-un" required><option value="">Selecione…</option>
       <optgroup label="Centrais">${opc('central')}</optgroup><optgroup label="Lojas">${opc('loja')}</optgroup></select>
+    <label>Crie sua senha definitiva (mínimo 6 caracteres)</label><input type="password" id="p-senha" minlength="6" autocomplete="new-password" required>
+    <label>Repita a nova senha</label><input type="password" id="p-senha2" autocomplete="new-password" required>
     <p class="erro" id="p-erro"></p><button class="btn" id="p-ok" type="submit" disabled>Enviar para liberação</button></form>
     <button class="link" id="p-sair">Sair</button>`);
   let livre = false, seq = 0, timer = null;
@@ -105,7 +93,9 @@ async function telaPrimeiroAcesso() {
   $('#f-perfil', a).onsubmit = async ev => {
     ev.preventDefault();
     const un = unis.find(u => u.id === $('#p-un').value);
+    if ($('#p-senha').value !== $('#p-senha2').value) { $('#p-erro').textContent = 'As senhas não conferem.'; return; }
     try {
+      await DB.trocarSenha($('#p-senha').value);
       await DB.cadastrarPerfil(App.usuario.uid, {
         nomeCompleto: $('#p-nome').value.trim(), nomeUsuario: $('#p-user').value, email: App.usuario.email, nivel: 'leitor',
         unidadesVinculadas: [], unidadeSolicitada: un.id, unidadeSolicitadaNome: un.nome, telasPermitidas: [], status: 'aguardando', criadoEm: agora()
