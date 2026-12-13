@@ -125,6 +125,25 @@ const DB = (() => {
     return Object.values(mapa);
   }
 
+  // Busca histórico NO BANCO só no clique em Buscar, sempre com período obrigatório.
+  async function buscarHistorico(unidadesIds, de, ate) {
+    const deISO = new Date(de + 'T00:00:00').toISOString();
+    const ateISO = new Date(ate + 'T23:59:59.999').toISOString();
+    if (MODO_DEMO) {
+      return listaDemo('historico').filter(h => (!unidadesIds || unidadesIds.includes(h.unidadeId))
+        && h.criadoEm >= deISO && h.criadoEm <= ateISO);
+    }
+    const consultas = (unidadesIds && unidadesIds.length ? unidadesIds : [null]).map(async un => {
+      let q = fs.collection('historico').where('criadoEm', '>=', deISO).where('criadoEm', '<=', ateISO);
+      if (un) q = q.where('unidadeId', '==', un);
+      const snap = await q.get();
+      return snap.docs.map(d => ({ ...d.data(), id: d.id }));
+    });
+    const listas = await Promise.all(consultas);
+    const mapa = {}; listas.flat().forEach(d => mapa[d.id] = d);
+    return Object.values(mapa);
+  }
+
   // ---------- AUTENTICAÇÃO ----------
   function aoMudarAuth(cb) {
     cbAuth = cb;
@@ -168,5 +187,5 @@ const DB = (() => {
     await auth.signOut();
   }
 
-  return { iniciar, observar, listar, obter, salvar, criar, lote, nomeLivre, cadastrarPerfil, buscarResolvidas, aoMudarAuth, entrar, recuperarSenha, trocarSenha, sair, reiniciarDemo };
+  return { iniciar, observar, listar, obter, salvar, criar, lote, nomeLivre, cadastrarPerfil, buscarResolvidas, buscarHistorico, aoMudarAuth, entrar, recuperarSenha, trocarSenha, sair, reiniciarDemo };
 })();

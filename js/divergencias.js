@@ -277,32 +277,40 @@ TELAS.resolvidas = function (el) {
   };
 };
 
-/* ---------- TELA: histórico de ações ---------- */
+/* ---------- TELA: histórico de ações (busca com período obrigatório) ---------- */
 TELAS.historico = function (el) {
   const unis = unidadesDoUsuario();
-  let dados = [];
-  el.innerHTML = `<div class="cartao"><div class="filtros" id="flt"></div></div><div class="cartao" id="lst"></div>`;
-  let ler = () => ({});
-  const montar = () => {
-    const usuarios = [...new Set(dados.map(h => h.usuarioNome))].sort();
-    const antigo = ler();
-    ler = montarFiltros($('#flt', el), [
-      { id: 'us', rotulo: 'Usuário', tipo: 'select', opcoes: [['', 'Todos'], ...usuarios.map(u => [u, u])] },
-      { id: 'uns', rotulo: 'Unidades (nenhuma marcada = todas)', tipo: 'checks', opcoes: unis.map(u => [u.id, u.nome]) },
-      { id: 'de', rotulo: 'De', tipo: 'date' }, { id: 'ate', rotulo: 'Até', tipo: 'date' }
-    ], desenhar);
-    Object.entries(antigo).forEach(([k, v]) => { const i = $(`[data-f="${k}"]`, el); if (i) i.value = v; });
-  };
-  function desenhar() {
+  el.innerHTML = `<div class="cartao"><div class="filtros" id="flt"></div>
+    <p class="mudo">A tela abre sem carregar nada. Informe a data inicial e a final e clique em Buscar — só aí o sistema consulta o banco.</p>
+    <button class="btn" id="btn-buscar">🔍 Buscar</button></div>
+    <div class="cartao" id="lst"><p class="vazio">Nenhuma busca feita ainda.</p></div>`;
+  const ler = montarFiltros($('#flt', el), [
+    { id: 'us', rotulo: 'Usuário (nome de usuário)', tipo: 'text', ph: 'Ex.: DOUGLAS' },
+    { id: 'uns', rotulo: 'Unidades (nenhuma marcada = todas)', tipo: 'checks', opcoes: unis.map(u => [u.id, u.nome]) },
+    { id: 'de', rotulo: 'Data inicial *', tipo: 'date' },
+    { id: 'ate', rotulo: 'Data final *', tipo: 'date' }
+  ], () => {});
+  $('#btn-buscar', el).onclick = async () => {
     const f = ler();
-    const l = dados.filter(h => (!f.us || h.usuarioNome === f.us) && (!f.un || h.unidadeId === f.un) && noPeriodo(h.criadoEm, f.de, f.ate))
-      .sort((a, b) => b.criadoEm.localeCompare(a.criadoEm));
-    const resumo = o => o ? esc(Object.entries(o).map(([k, v]) => `${k}: ${v}`).join(' · ')) : '—';
-    $('#lst', el).innerHTML = `<p class="mudo">${l.length} ação(ões) — o histórico não pode ser apagado.</p>` + tabela([
-      { t: 'Data/hora', v: h => dataHora(h.criadoEm) }, { t: 'Usuário', v: h => esc(h.usuarioNome) }, { t: 'Ação', v: h => `<b>${esc(h.acao)}</b>` },
-      { t: 'Detalhes', v: h => esc(h.detalhes) }, { t: 'Antes', v: h => resumo(h.antes) }, { t: 'Depois', v: h => resumo(h.depois) }
-    ], l, 'Nenhuma ação registrada.');
-  }
-  const parar = observarPorUnidades('historico', App.perfil.unidadesVinculadas || [], l => { dados = l; if (!$('#flt [data-f]', el)) montar(); desenhar(); });
-  return parar;
+    if (!f.de || !f.ate) { toast('Informe a data inicial e a data final para buscar.', 'erro'); return; }
+    if (f.de > f.ate) { toast('A data inicial está depois da data final.', 'erro'); return; }
+    const btn = $('#btn-buscar', el); btn.disabled = true; btn.textContent = 'Buscando…';
+    try {
+      const ids = f.uns.length ? f.uns : (ehAdmin() ? null : unis.map(u => u.id));
+      let dados = await DB.buscarHistorico(ids, f.de, f.ate);
+      const us = semAcento(f.us);
+      const l = dados.filter(h => !us || semAcento(h.usuarioNome).includes(us))
+        .sort((a, b) => b.criadoEm.localeCompare(a.criadoEm));
+      const resumo = o => o ? esc(Object.entries(o).map(([k, v]) => `${k}: ${v}`).join(' · ')) : '—';
+      $('#lst', el).innerHTML = `<p class="mudo">${l.length} ação(ões) no período — o histórico não pode ser apagado.</p>` + tabela([
+        { t: 'Data/hora', v: h => dataHora(h.criadoEm) }, { t: 'Usuário', v: h => esc(h.usuarioNome) }, { t: 'Ação', v: h => `<b>${esc(h.acao)}</b>` },
+        { t: 'Detalhes', v: h => esc(h.detalhes) }, { t: 'Antes', v: h => resumo(h.antes) }, { t: 'Depois', v: h => resumo(h.depois) }
+      ], l, 'Nenhuma ação registrada nesse período.');
+    } catch (e) {
+      const msg = /index/i.test(e.message || '')
+        ? 'O Firebase pediu para criar um índice para esta busca. Abra o link que aparece no erro do console do navegador, clique em criar e tente de novo em alguns minutos.'
+        : traduzirErro(e);
+      $('#lst', el).innerHTML = `<p class="erro">${esc(msg)}</p>`;
+    } finally { btn.disabled = false; btn.textContent = '🔍 Buscar'; }
+  };
 };
